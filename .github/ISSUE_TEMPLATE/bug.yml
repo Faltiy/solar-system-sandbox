@@ -1,0 +1,31 @@
+name: Bug or failure
+description: Something broke, a check fails, or a doc is wrong
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      description: "P0 crash, page won't load or red main; P1:core wrong physics or broken main controls; P1:perf over the 8 ms frame budget; P2 other bugs people notice; P3 small flaws, docs and tooling"
+      options:
+        - P0:blocker
+        - P1:core
+        - P1:perf
+        - P2:feature
+        - P3:polish
+    validations: {required: true}
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: "What you saw and what you expected, with the error line if there is one"
+    validations: {required: true}
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to see it
+      description: "Steps or command, branch@commit, browser and device"
+    validations: {required: true}
+  - type: input
+    id: where
+    attributes: {label: Where, description: "file:line or module, if known"}

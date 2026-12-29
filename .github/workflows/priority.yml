@@ -1,0 +1,33 @@
+name: Priority check
+# Every issue needs exactly one priority label.
+# Adds the label picked in the task form; comments once if there is none.
+on:
+  issues:
+    types: [opened, edited, labeled, unlabeled]
+permissions:
+  issues: write
+jobs:
+  priority:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const all = ["P0:blocker", "P1:core", "P1:perf", "P2:feature", "P3:polish"];
+            const has = issue.labels.map((l) => l.name).filter((n) => all.includes(n));
+            if (has.length === 1) return;
+            const repo = { owner: context.repo.owner, repo: context.repo.repo, issue_number: issue.number };
+            const picked = (issue.body || "").match(/### Priority\s+(P\d:[a-z]+)/);
+            if (has.length === 0 && picked && all.includes(picked[1])) {
+              await github.rest.issues.addLabels({ ...repo, labels: [picked[1]] });
+              return;
+            }
+            const marker = "<!-- priority-check -->";
+            const comments = await github.rest.issues.listComments({ ...repo, per_page: 100 });
+            if (comments.data.some((c) => c.body.includes(marker))) return;
+            const why = has.length === 0 ? "has no priority label" : `has ${has.length} priority labels (${has.join(", ")})`;
+            await github.rest.issues.createComment({
+              ...repo,
+              body: `${marker}\n[FINDING] This issue ${why} | Where: labels | Impact: it can't be ranked | Fix: keep exactly one of ${all.join(", ")}`,
+            });
