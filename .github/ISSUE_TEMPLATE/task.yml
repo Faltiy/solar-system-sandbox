@@ -1,0 +1,29 @@
+name: Task
+description: One testable change
+body:
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      description: "Function before polish."
+      options:
+        - P0:blocker
+        - P1:core
+        - P1:perf
+        - P2:feature
+        - P3:polish
+    validations: {required: true}
+  - type: textarea
+    id: goal
+    attributes: {label: Goal, description: One or two sentences}
+    validations: {required: true}
+  - type: textarea
+    id: files
+    attributes: {label: Start from, description: Files or modules to read first}
+  - type: textarea
+    id: done
+    attributes: {label: Done when, description: "Checkable lines: a test, something on the page or a number"}
+    validations: {required: true}
+  - type: input
+    id: depends
+    attributes: {label: Depends on, description: "#n and why, or none"}
