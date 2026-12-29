@@ -31,11 +31,11 @@ export class Clock {
 
   /** Advance by a frame's worth of real time. `onStep` runs after each whole step. */
   tick(seconds: number, onStep: () => void): void {
+    this.behind = false;
     if (this.paused) return;
     // After a long gap, such as a hidden tab, carry on rather than trying to catch up.
     this.owed += (Math.min(seconds, 0.1) * this.daysPerSecond) / DAYS_PER_YEAR / STEP;
     const deadline = this.now() + this.budgetMs;
-    this.behind = false;
     for (let i = 1; this.owed >= 1; i++) {
       this.sim.substep();
       if (!this.sim.midStep) {
