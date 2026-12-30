@@ -104,10 +104,24 @@ export class Simulation {
     while (this.steps < target) this.substep();
   }
 
-  /** Advance by one substep: a whole step normally, a fraction of one during close passes. */
-  substep(): void {
+  /** Size of the next substep, as a fraction of a whole step. */
+  get nextSubstep(): number {
+    return this.nextTicks() / TICKS_PER_STEP;
+  }
+
+  private nextTicks(): number {
     let size = TICKS_PER_STEP / 2 ** this.halvings();
     while (this.ticks % size !== 0) size /= 2; // stay on the grid so a step always ends exactly
+    return size;
+  }
+
+  /**
+   * Advance by one substep: a whole step normally, a fraction of one during close passes.
+   * Does nothing if that is more than `limit`. Returns the fraction of a step that was run.
+   */
+  substep(limit = 1): number {
+    const size = this.nextTicks();
+    if (size > limit * TICKS_PER_STEP) return 0;
     const dt = (STEP * size) / TICKS_PER_STEP;
     const { pos, vel, acc } = this;
 
@@ -126,6 +140,7 @@ export class Simulation {
       this.steps++;
       if (this.steps % ESCAPE_CHECK_STEPS === 0) this.checkEscapes();
     }
+    return size / TICKS_PER_STEP;
   }
 
   /** How many times the next step must be halved to stay accurate. 0 when nothing is close. */
