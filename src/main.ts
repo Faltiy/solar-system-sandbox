@@ -90,10 +90,16 @@ function start(): void {
   const range = Math.log(MAX_DAYS_PER_SECOND / MIN_DAYS_PER_SECOND);
   speedSlider.value = String(Math.log(clock.daysPerSecond / MIN_DAYS_PER_SECOND) / range);
   function showSpeed(): void {
-    const d = clock.daysPerSecond;
-    const text = d < DAYS_PER_YEAR ? `${d.toFixed(d < 10 ? 1 : 0)} days per second` : `${(d / DAYS_PER_YEAR).toFixed(1)} years per second`;
-    $('speed-value').textContent = clock.behind ? `${text} (slowed to keep up)` : text;
-    speedSlider.setAttribute('aria-valuetext', text);
+    const asked = speedParts(clock.daysPerSecond);
+    const askedText = `${asked.number} ${asked.unit} per second`;
+    let text = askedText;
+    if (clock.actual !== null) {
+      const actual = speedParts(clock.actual);
+      const unit = actual.unit === asked.unit ? '' : ` ${asked.unit}`;
+      text = `${actual.number} ${actual.unit} per second (asked for ${Number(asked.number)}${unit})`;
+    }
+    $('speed-value').textContent = text;
+    speedSlider.setAttribute('aria-valuetext', askedText);
   }
   speedSlider.addEventListener('input', () => {
     clock.daysPerSecond = MIN_DAYS_PER_SECOND * Math.exp(Number(speedSlider.value) * range);
@@ -205,6 +211,12 @@ function start(): void {
   select(-1);
   showGravity();
   requestAnimationFrame(frame);
+}
+
+function speedParts(days: number): { number: string; unit: 'days' | 'years' } {
+  return days < DAYS_PER_YEAR
+    ? { number: days.toFixed(days < 10 ? 1 : 0), unit: 'days' }
+    : { number: (days / DAYS_PER_YEAR).toFixed(1), unit: 'years' };
 }
 
 function formatMultiple(x: number): string {
