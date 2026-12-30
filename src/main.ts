@@ -205,7 +205,7 @@ function start(): void {
       lastRefresh = now;
       refresh();
     }
-    view.render(clock.sinceStep);
+    view.render(clock.sinceSubstep);
     requestAnimationFrame(frame);
   }
   select(-1);

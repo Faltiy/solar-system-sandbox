@@ -6,7 +6,7 @@ export const MAX_DAYS_PER_SECOND = 10 * DAYS_PER_YEAR;
 
 const MEASURE_SECONDS = 1; // how much real time each speed measurement covers
 
-/** Turns real time into whole simulation steps. Going faster means more steps, never bigger ones. */
+/** Turns real time into simulation steps. Going faster means more steps, never bigger ones. */
 export class Clock {
   paused = false;
   /** The speed really reached, in days per second, or null while it matches the speed asked for. */
@@ -15,7 +15,7 @@ export class Clock {
   /** The measurement in progress: real seconds covered, and how many of them were not simulated. */
   private measured = 0;
   private lost = 0;
-  /** Steps asked for but not yet run. The part below 1 is carried to the next frame. */
+  /** Steps asked for but not yet run. What is too short for the next substep is carried to the next frame. */
   private owed = 0;
 
   constructor(
@@ -38,9 +38,9 @@ export class Clock {
     this.forgetSpeed();
   }
 
-  /** Years since the last completed step, for drawing smooth motion at slow speeds. */
-  get sinceStep(): number {
-    return this.sim.midStep || this.sim.halvings() > 0 ? 0 : Math.min(1, this.owed) * STEP;
+  /** Years since the last completed substep, for drawing smooth motion at slow speeds. */
+  get sinceSubstep(): number {
+    return this.owed * STEP;
   }
 
   /** Advance by a frame's worth of real time. `onStep` runs after each whole step. */
@@ -55,15 +55,14 @@ export class Clock {
     let lost = seconds - counted;
     this.owed += counted * stepsPerSecond;
     const deadline = this.now() + this.budgetMs;
-    for (let i = 1; this.owed >= 1; i++) {
-      this.sim.substep();
-      if (!this.sim.midStep) {
-        this.owed--;
-        onStep();
-      }
-      if (i % 32 === 0 && this.owed >= 1 && this.now() > deadline) {
-        lost += (this.owed - 1) / stepsPerSecond;
-        this.owed = 1; // drop the backlog, so time slows down instead of the page
+    for (let i = 1; ; i++) {
+      const done = this.sim.substep(this.owed);
+      if (done === 0) break; // the next substep isn't due yet
+      this.owed -= done;
+      if (!this.sim.midStep) onStep();
+      if (i % 32 === 0 && this.now() > deadline && this.owed >= this.sim.nextSubstep) {
+        lost += this.owed / stepsPerSecond;
+        this.owed = 0; // drop the backlog, so time slows down instead of the page
         break;
       }
     }
