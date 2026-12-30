@@ -127,7 +127,7 @@ export class View {
     for (const d of this.drawn) d.trail.clear();
   }
 
-  /** Draw a frame. `ahead` is the time in years since the last completed step. */
+  /** Draw a frame. `ahead` is the time in years since the last completed substep. */
   render(ahead: number): void {
     const { sim, camera, controls, drawn } = this;
     drawn.forEach((d, i) => {
