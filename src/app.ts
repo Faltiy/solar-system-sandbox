@@ -1,7 +1,14 @@
 import type { Clock } from './sim/clock';
+import type { History } from './sim/history';
 import type { Simulation, SimEvent } from './sim/simulation';
 import type { Display } from './ui/display';
 import type { View } from './view/view';
+
+/** A body being moved, or launched by its arrow, with the pointer still down. */
+export interface Drag {
+  readonly kind: 'move' | 'launch';
+  readonly body: number;
+}
 
 /** What a feature needs from the rest of the page. Each feature is a function that takes this once. */
 export interface App {
@@ -20,6 +27,14 @@ export interface App {
   readonly onRefresh: (() => void)[];
   readonly onSelect: ((body: number) => void)[];
   readonly onReset: (() => void)[];
+  /** Call `history.begin()` just before people change the simulation, so they can undo it. */
+  readonly history: Pick<History, keyof History>;
+  /** Runs after an undo or a cancelled drag has put the simulation back to an earlier moment. */
+  readonly onRestore: (() => void)[];
+  /** The drag in progress, or null. Time holds still meanwhile, and `sim.pos` and `sim.vel` show the result so far. */
+  drag: Drag | null;
+  /** Runs when a drag starts, each time it changes something, and with null when it ends. */
+  readonly onDrag: ((drag: Drag | null) => void)[];
   readonly onEvent: ((event: SimEvent) => void)[];
   /** Asked in order when Escape is pressed. The first to return true has used it. */
   readonly onEscape: (() => boolean)[];

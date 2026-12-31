@@ -9,6 +9,8 @@ const MEASURE_SECONDS = 1; // how much real time each speed measurement covers
 /** Turns real time into simulation steps. Going faster means more steps, never bigger ones. */
 export class Clock {
   paused = false;
+  /** Set while something is dragged. Time holds still, and goes on afterwards unless it was paused. */
+  held = false;
   /** The speed really reached, in days per second, or null while it matches the speed asked for. */
   actual: number | null = null;
   private asked = 20;
@@ -45,7 +47,7 @@ export class Clock {
 
   /** Advance by a frame's worth of real time. `onStep` runs after each whole step. */
   tick(seconds: number, onStep: () => void): void {
-    if (this.paused) {
+    if (this.paused || this.held) {
       this.forgetSpeed();
       return;
     }

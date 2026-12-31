@@ -1,5 +1,6 @@
 import './style.css';
 import { createSolarSystem, type Body } from './data/bodies';
+import { History } from './sim/history';
 import { Clock, MAX_DAYS_PER_SECOND, MIN_DAYS_PER_SECOND } from './sim/clock';
 import { Simulation } from './sim/simulation';
 import { KG_PER_SOLAR_MASS, KM_S_PER_AU_YEAR } from './sim/units';
@@ -8,9 +9,17 @@ import { Display } from './ui/display';
 import { $, setText } from './ui/dom';
 import { formatKg, formatMultiple, formatTime, massNote, massSliderMax, speedParts } from './ui/format';
 import { View } from './view/view';
+import { addPlanet } from './features/add-planet';
+import { arrow } from './features/arrow';
+import { drag } from './features/drag';
+import { edit } from './features/edit';
+import { facts } from './features/facts';
+import { flyTo } from './features/fly-to';
+import { remove } from './features/remove';
+import { undo } from './features/undo';
 
 /** Parts of the page that stand on their own. Each is installed once, in this order. */
-const FEATURES: ((app: App) => void)[] = [];
+const FEATURES: ((app: App) => void)[] = [undo, facts, edit, remove, arrow, drag, addPlanet, flyTo];
 
 const SUN = 0;
 
@@ -19,9 +28,22 @@ function start(): void {
   const clock = new Clock(sim);
   const view = new View($<HTMLCanvasElement>('view'), $('labels'), { above: [$('bodies'), $('panel')], below: $('controls') }, sim);
   const display = new Display($('show-list'), $('show'));
+  const history = new History(
+    () => ({ sim: sim.save(), lines: view.markTrails() }),
+    (saved) => {
+      sim.load(saved.sim);
+      clock.reset();
+      matchBodies();
+      view.rewindTrails(saved.lines);
+      if (view.selected >= 0 && !sim.present(view.selected)) select(-1);
+      for (const run of app.onRestore) run();
+      sync();
+    },
+  );
   const app: App = {
     sim, clock, view, display, select, say, sync, reset,
     onRefresh: [], onSelect: [], onReset: [], onEvent: [], onEscape: [() => display.close()],
+    history, onRestore: [], drag: null, onDrag: [],
   };
   const names: string[] = [];
   const named = (i: number) => (i === SUN ? 'the Sun' : names[i]);
@@ -36,7 +58,14 @@ function start(): void {
     dot.style.background = b.color;
     const note = document.createElement('small');
     button.append(dot, b.name, note);
-    button.addEventListener('click', () => select(i));
+    button.addEventListener('click', () => {
+      if (sim.state[i] === 'removed') {
+        history.begin();
+        sim.putBack(i);
+        sync();
+      }
+      select(i);
+    });
     const li = document.createElement('li');
     li.append(button);
     $('body-list').append(li);
@@ -101,13 +130,15 @@ function start(): void {
     setText($('mass-kg'), formatKg(sim.mass[i] * KG_PER_SOLAR_MASS));
   }
   function setMass(multiple: number, fit = true): void {
+    if (fit) history.begin();
+    else history.begin('mass');
     sim.setMass(view.selected, sim.bodies[view.selected].mass * multiple);
     view.invalidate();
     showMass(fit);
   }
   massSlider.addEventListener('input', () => setMass(10 ** Number(massSlider.value), false));
   massSlider.addEventListener('change', () => showMass());
-  $('mass-reset').addEventListener('click', () => setMass(1));
+  $('mass-reset').addEventListener('click', () => { if (sim.mass[view.selected] !== sim.bodies[view.selected].mass) setMass(1); });
 
   // Gravity
   const gravitySlider = $<HTMLInputElement>('gravity');
@@ -121,8 +152,14 @@ function start(): void {
     setText($('gravity-value'), text);
     gravitySlider.setAttribute('aria-valuetext', text);
   }
-  gravitySlider.addEventListener('input', () => setGravity(Number(gravitySlider.value)));
-  $('gravity-reset').addEventListener('click', () => setGravity(1));
+  gravitySlider.addEventListener('input', () => {
+    history.begin('gravity');
+    setGravity(Number(gravitySlider.value));
+  });
+  $('gravity-reset').addEventListener('click', () => {
+    if (sim.gravity !== 1) history.begin();
+    setGravity(1);
+  });
 
   // Time. The slider is logarithmic, from 1 day to 10 years per second.
   const speedSlider = $<HTMLInputElement>('speed-slider');
@@ -161,6 +198,7 @@ function start(): void {
   $('clear-trails').addEventListener('click', () => view.clearTrails());
 
   function reset(): void {
+    history.begin();
     sim.reset();
     clock.reset();
     view.clearTrails();
@@ -187,7 +225,7 @@ function start(): void {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === 'Escape' && !app.onEscape.some((use) => use())) closePanel(true);
     if (!e.repeat && !(e.target as Element).closest('input:not([type=range], [type=checkbox]), select, textarea')) display.press(e.key);
-    if (e.key === ' ' && !e.repeat && !(e.target as Element).closest('button, input:not([type=range]), select, textarea, a')) {
+    if (e.key === ' ' && !e.repeat && !(e.target as Element).closest('button, input:not([type=range]), select, textarea, a, summary')) {
       e.preventDefault();
       togglePause();
     }
@@ -264,7 +302,7 @@ function start(): void {
       lastRefresh = now;
       refresh();
     }
-    view.render(clock.sinceSubstep, !clock.paused);
+    view.render(clock.sinceSubstep, !clock.paused && !clock.held);
     requestAnimationFrame(frame);
   }
   select(-1);

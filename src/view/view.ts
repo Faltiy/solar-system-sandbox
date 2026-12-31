@@ -12,6 +12,7 @@ const TOUCH_RADIUS = 22; // pixels, the smallest click area around a body
 const DRAG_LIMIT = 6; // pixels a click may wander before it counts as a drag
 const CLOSEST = 0.02; // AU from the camera to what it looks at
 const ROOM = 2.6; // drawn radii to stay away from a large body: outside Saturn's rings, with its edge in view
+const SMALL_ROOM = 7; // the same for a small body, which may fill a third of the picture
 const KEY_TURN = 0.08; // radians per key press
 
 interface Drawn {
@@ -38,7 +39,7 @@ interface Drawn {
 export class View {
   selected = -1;
   following = false;
-  onPick: (body: number) => void = () => {};
+  onPick: (body: number, x: number, y: number) => void = () => {};
 
   /** Holds what is laid out in ecliptic coordinates, relative to the drifting center. */
   readonly ecliptic = new THREE.Group();
@@ -55,14 +56,14 @@ export class View {
   private readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(45, 1, 0.001, 1e7);
-  private readonly controls: OrbitControls;
+  readonly controls: OrbitControls;
   readonly drawn: Drawn[] = [];
   private readonly draw: (body: Body, i: number) => Drawn;
   private bodiesVersion = -1;
   private readonly light = new THREE.PointLight('#fff4dd', 3, 0, 0);
   private readonly stars = makeStars();
   private readonly ring: THREE.Mesh;
-  private readonly followed = new THREE.Vector3();
+  readonly followed = new THREE.Vector3();
   private readonly v = new THREE.Vector3();
   private showTrails = true;
 
@@ -174,6 +175,12 @@ export class View {
     this.controls.update();
   }
 
+  /** Follow the selected body from where the camera is, without centering on it. */
+  track(): void {
+    this.following = this.selected >= 0;
+    if (this.following) this.place(this.selected, 0, this.followed);
+  }
+
   /** Center the camera on the selected body and keep it there. */
   follow(on: boolean): void {
     this.following = on && this.selected >= 0;
@@ -223,9 +230,9 @@ export class View {
     this.invalidate();
   }
 
-  /** A body's drawn radius in AU when it is not enlarged to stay visible. It grows with every merge. */
+  /** A body's drawn radius in AU when it is not enlarged to stay visible. It grows with every merge, and with its size. */
   drawnRadius(i: number): number {
-    return this.drawn[i].size * Math.max(1, this.sim.radius[i] / this.sim.bodies[i].radius);
+    return (this.drawn[i].size * this.sim.radius[i]) / this.sim.bodies[i].radius;
   }
 
   /**
@@ -236,7 +243,7 @@ export class View {
     this.matchBodies();
     if (devicePixelRatio !== this.pixelRatio) this.resize();
     const near = this.drawnRadius(this.following ? this.selected : 0);
-    this.controls.minDistance = near > CLOSEST ? near * ROOM : CLOSEST;
+    this.controls.minDistance = near > CLOSEST ? near * ROOM : Math.min(CLOSEST, near * SMALL_ROOM);
     // Moving the camera marks the picture as stale, also while it glides to a stop.
     this.controls.update();
     if (!running && !this.stale) return;
@@ -357,7 +364,7 @@ export class View {
     });
     canvas.addEventListener('pointerup', (e) => {
       down.delete(e.pointerId);
-      if (start) this.onPick(this.bodyAt(e.clientX, e.clientY));
+      if (start) this.onPick(this.bodyAt(e.clientX, e.clientY), e.clientX, e.clientY);
       start = null;
     });
     canvas.addEventListener('pointercancel', (e) => {

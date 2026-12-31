@@ -101,6 +101,7 @@ test('display settings have keys and are remembered', async ({ page }) => {
 
 for (const [width, height] of [[375, 667], [375, 812], [812, 375], [667, 375], [1280, 500], [1280, 800]]) {
   test(`every control can be reached at ${width}x${height}`, async ({ page }) => {
+    test.slow(); // Steps through every control, which takes a while when drawing in software
     await page.setViewportSize({ width, height });
     for (const selected of [false, true]) {
       if (selected) await pick(page, 'Earth');
