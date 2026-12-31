@@ -98,6 +98,11 @@ export function looks(app: App): void {
   const note = document.createElement('span');
   note.id = 'spin-note';
   $('scale-note').append(note);
+  // Small screens have no room for it there, so the list of display buttons says it.
+  const brief = document.createElement('p');
+  brief.id = 'spin-note-brief';
+  brief.className = 'note';
+  $('show-list').append(brief);
 
   function showSpin(): void {
     const speed = clock.actual ?? clock.daysPerSecond;
@@ -106,7 +111,9 @@ export function looks(app: App): void {
       const { spin } = all[i];
       slowed = spin !== undefined && sim.present(i) && isSlowed(spin, speed);
     }
-    setText(note, slowed ? ' Planets that would turn more than once a second are shown turning slower.' : '');
+    const text = slowed ? 'Planets that would turn more than once a second are shown turning slower.' : '';
+    setText(note, text && ` ${text}`);
+    setText(brief, text);
     const spin = all[view.selected]?.spin;
     term.hidden = value.hidden = !spin;
     if (spin) setText(value, `${formatDay(dayLength(spin))}${spin.rate < 0 ? ', backward' : ''}`);

@@ -1,12 +1,11 @@
 import { test as plain, type Page } from '@playwright/test';
-import { draws, expect, pick, test } from './helpers';
+import { draws, expect, pick, press, test } from './helpers';
 
 /** Follow a body and zoom all the way in. */
 async function visit(page: Page, name: string): Promise<void> {
   await pick(page, name);
   await page.locator('#follow').check();
-  await page.locator('#view').focus();
-  for (let i = 0; i < 80; i++) await page.keyboard.press('+');
+  await press(page, '+', 80);
   await page.waitForTimeout(1200);
 }
 

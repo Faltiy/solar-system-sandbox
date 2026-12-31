@@ -1,4 +1,4 @@
-import { draws, expect, pick, setSlider, test } from './helpers';
+import { caughtUp, draws, expect, pick, setSlider, test } from './helpers';
 
 const count = '#asteroid-count';
 
@@ -41,6 +41,7 @@ test('a planet behind the belt can still be clicked', async ({ page }) => {
   await page.locator('#whole').click();
   const label = page.locator('.label', { hasText: 'Jupiter' });
   await expect(label).toBeVisible();
+  await caughtUp(page);
   const box = (await label.boundingBox())!;
   await page.mouse.click(box.x - 5, box.y + 9);
   await expect(page.locator('#name')).toHaveText('Jupiter');

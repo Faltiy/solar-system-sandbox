@@ -199,16 +199,19 @@ function start(): void {
 
   // Time. The slider is logarithmic, normally from 1 day to 10 years per second.
   const speedSlider = $<HTMLInputElement>('speed-slider');
+  const small = matchMedia('(max-width: 720px)');
   const range = () => Math.log(clock.limits.max / clock.limits.min);
   function showSpeed(): void {
     speedSlider.value = String(Math.log(clock.daysPerSecond / clock.limits.min) / range());
     const asked = speedParts(clock.daysPerSecond);
     const askedText = `${asked.number} ${asked.unit} per second`;
-    let text = askedText;
+    // Short on a phone, where every extra line takes room from the picture and the details card.
+    const per = small.matches ? '/s' : ' per second';
+    let text = `${asked.number} ${asked.unit}${per}`;
     if (clock.actual !== null) {
       const actual = speedParts(clock.actual);
       const unit = actual.unit === asked.unit ? '' : ` ${asked.unit}`;
-      text = `${actual.number} ${actual.unit} per second (asked for ${Number(asked.number)}${unit})`;
+      text = `${actual.number} ${actual.unit}${per} (asked for ${Number(asked.number)}${unit})`;
     }
     setText($('speed-value'), text);
     speedSlider.setAttribute('aria-valuetext', askedText);

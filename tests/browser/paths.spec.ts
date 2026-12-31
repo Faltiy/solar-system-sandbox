@@ -1,4 +1,4 @@
-import { draws, expect, pick, setSlider, test } from './helpers';
+import { caughtUp, draws, expect, pick, setSlider, test } from './helpers';
 
 test('the path ahead is worked out for the selected planet, and can be turned off', async ({ page }) => {
   await page.locator('#pause').click();
@@ -53,7 +53,7 @@ test("clicking the dot at a planet's real place selects nothing", async ({ page 
     const box = (await page.locator('#marker').boundingBox())!;
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   };
-  await page.waitForTimeout(300);
+  await caughtUp(page);
   const sun = await middle();
   await setSlider(page, '#mass', 3);
   await pick(page, 'Saturn');
