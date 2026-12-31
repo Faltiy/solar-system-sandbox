@@ -132,9 +132,10 @@ export class View {
     e.preventDefault();
   };
 
-  frame(which: 'inner' | 'whole'): void {
+  /** Look at the center of mass from above. A number is how far to see around it, in AU. */
+  frame(which: 'inner' | 'whole' | number): void {
     this.following = false;
-    const radius = which === 'inner' ? INNER_RADIUS : WHOLE_RADIUS;
+    const radius = typeof which === 'number' ? which : which === 'inner' ? INNER_RADIUS : WHOLE_RADIUS;
     const { width, height, top, bottom } = this.area();
     const perHeight = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) / height;
     const half = Math.atan(perHeight * Math.min(bottom - top, width));

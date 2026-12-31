@@ -39,6 +39,8 @@ export class Simulation {
   readonly acc: Float64Array;
   readonly mass: Float64Array;
   readonly radius: Float64Array;
+  /** The mass last chosen for each body, which merging leaves alone. */
+  readonly chosenMass: number[] = [];
   readonly state: BodyState[] = [];
   /** For a merged body, the index of the body that absorbed it. Otherwise -1. */
   readonly mergedInto: number[] = [];
@@ -100,7 +102,7 @@ export class Simulation {
     this.bodies.forEach((b, i) => {
       this.pos.set(b.position, 3 * i);
       this.vel.set(b.velocity, 3 * i);
-      this.mass[i] = b.mass;
+      this.mass[i] = this.chosenMass[i] = b.mass;
       this.radius[i] = b.radius;
       this.state[i] = 'active';
       this.mergedInto[i] = -1;
@@ -117,7 +119,7 @@ export class Simulation {
 
   setMass(i: number, mass: number): void {
     if (this.state[i] === 'merged' || !(mass > 0 && mass < Infinity)) return;
-    this.mass[i] = mass;
+    this.mass[i] = this.chosenMass[i] = mass;
     this.settingsChanged();
   }
 

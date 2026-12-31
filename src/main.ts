@@ -4,13 +4,17 @@ import { Clock, MAX_DAYS_PER_SECOND, MIN_DAYS_PER_SECOND } from './sim/clock';
 import { Simulation } from './sim/simulation';
 import { KG_PER_SOLAR_MASS, KM_S_PER_AU_YEAR } from './sim/units';
 import type { App } from './app';
+import { experiments, links } from './features/setups';
 import { Display } from './ui/display';
 import { $, setText } from './ui/dom';
 import { formatKg, formatMultiple, formatTime, massNote, massSliderMax, speedParts } from './ui/format';
 import { View } from './view/view';
 
 /** Parts of the page that stand on their own. Each is installed once, in this order. */
-const FEATURES: ((app: App) => void)[] = [];
+const FEATURES: ((app: App) => void)[] = [
+  experiments,
+  links,
+];
 
 const SUN = 0;
 
@@ -112,8 +116,8 @@ function start(): void {
   // Time. The slider is logarithmic, from 1 day to 10 years per second.
   const speedSlider = $<HTMLInputElement>('speed-slider');
   const range = Math.log(MAX_DAYS_PER_SECOND / MIN_DAYS_PER_SECOND);
-  speedSlider.value = String(Math.log(clock.daysPerSecond / MIN_DAYS_PER_SECOND) / range);
   function showSpeed(): void {
+    speedSlider.value = String(Math.log(clock.daysPerSecond / MIN_DAYS_PER_SECOND) / range);
     const asked = speedParts(clock.daysPerSecond);
     const askedText = `${asked.number} ${asked.unit} per second`;
     let text = askedText;
