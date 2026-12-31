@@ -1,16 +1,17 @@
 import './style.css';
 import { createSolarSystem } from './data/bodies';
-import { Clock, MAX_DAYS_PER_SECOND, MIN_DAYS_PER_SECOND } from './sim/clock';
+import { Clock } from './sim/clock';
 import { Simulation } from './sim/simulation';
 import { KG_PER_SOLAR_MASS, KM_S_PER_AU_YEAR } from './sim/units';
 import type { App } from './app';
+import { moons } from './features/moons';
 import { Display } from './ui/display';
 import { $, setText } from './ui/dom';
 import { formatKg, formatMultiple, formatTime, massNote, massSliderMax, speedParts } from './ui/format';
 import { View } from './view/view';
 
 /** Parts of the page that stand on their own. Each is installed once, in this order. */
-const FEATURES: ((app: App) => void)[] = [];
+const FEATURES: ((app: App) => void)[] = [moons];
 
 const SUN = 0;
 
@@ -109,11 +110,11 @@ function start(): void {
   gravitySlider.addEventListener('input', () => setGravity(Number(gravitySlider.value)));
   $('gravity-reset').addEventListener('click', () => setGravity(1));
 
-  // Time. The slider is logarithmic, from 1 day to 10 years per second.
+  // Time. The slider is logarithmic, normally from 1 day to 10 years per second.
   const speedSlider = $<HTMLInputElement>('speed-slider');
-  const range = Math.log(MAX_DAYS_PER_SECOND / MIN_DAYS_PER_SECOND);
-  speedSlider.value = String(Math.log(clock.daysPerSecond / MIN_DAYS_PER_SECOND) / range);
+  const range = () => Math.log(clock.limits.max / clock.limits.min);
   function showSpeed(): void {
+    speedSlider.value = String(Math.log(clock.daysPerSecond / clock.limits.min) / range());
     const asked = speedParts(clock.daysPerSecond);
     const askedText = `${asked.number} ${asked.unit} per second`;
     let text = askedText;
@@ -126,7 +127,7 @@ function start(): void {
     speedSlider.setAttribute('aria-valuetext', askedText);
   }
   speedSlider.addEventListener('input', () => {
-    clock.daysPerSecond = MIN_DAYS_PER_SECOND * Math.exp(Number(speedSlider.value) * range);
+    clock.daysPerSecond = clock.limits.min * Math.exp(Number(speedSlider.value) * range());
     showSpeed();
   });
   function togglePause(): void {
