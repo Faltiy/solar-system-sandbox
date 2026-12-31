@@ -7,6 +7,7 @@ import { $, setText } from '../ui/dom';
 import { PathLine } from '../view/path';
 
 const FRAME_SHARE = 0.45; // of each frame may be over once the path has had its turn, which leaves the rest for drawing
+const DRAG_MS = 3; // per frame while dragging, when the path starts over in every frame
 const LEAST_MS = 2; // per frame spent on the path, however busy the frame is
 
 let restart: (from?: Simulation) => void = () => {};
@@ -36,6 +37,7 @@ export function path({ sim, view, display, onRefresh, onDrag }: App): void {
     // Learn the screen's own rate, without letting a few odd frames mislead.
     frameLength += 0.05 * (Math.min(17, Math.max(4, took)) - frameLength);
     if (took > 1.5 * frameLength) return LEAST_MS; // the last frame was late, so don't add to it
+    if (source !== sim) return DRAG_MS;
     return Math.max(LEAST_MS, now + FRAME_SHARE * frameLength - performance.now());
   }
 

@@ -6,7 +6,7 @@
 .drag-note[hidden] { display: none; }
 
 /* The list and the card can grow to more than fits */
-#bodies, #panel { max-height: calc(100vh - 230px); overflow-y: auto; overscroll-behavior: contain; }
+#bodies, #panel { max-height: calc(100vh - 256px); overflow-y: auto; overscroll-behavior: contain; }
 #bodies { align-self: start; }
 @media (max-width: 560px), (max-width: 720px) and (min-height: 621px) {
   #panel { max-height: 45vh; }
