@@ -9,6 +9,7 @@ import { looks } from './features/looks';
 import { ghosts } from './features/ghosts';
 import { path } from './features/path';
 import { moons } from './features/moons';
+import { asteroids } from './features/asteroids';
 import { Display } from './ui/display';
 import { $, setText } from './ui/dom';
 import { stars } from './features/stars';
@@ -24,6 +25,7 @@ const FEATURES: ((app: App) => void)[] = [
   ghosts,
   stars,
   moons,
+  asteroids,
 ];
 
 const SUN = 0;

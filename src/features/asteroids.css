@@ -1,0 +1,7 @@
+#asteroid-count { color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+#asteroid-count[hidden], .asteroid-note-brief { display: none; }
+/* The same sizes at which the display buttons fold into a list */
+@media (max-width: 720px), (max-height: 620px) {
+  .asteroid-note-long { display: none; }
+  .asteroid-note-brief { display: block; max-width: 150px; }
+}
