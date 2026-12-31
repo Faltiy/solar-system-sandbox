@@ -118,3 +118,17 @@ test('links also open in a page that is already open, and a reset leaves them be
   await expect(page.locator('#gravity-value')).toHaveText('1.00×');
   expect(new URL(page.url()).hash).toBe('');
 });
+
+test('an experiment started in a moon close-up leaves it, and undo takes the whole experiment back', async ({ page }) => {
+  const speed = await page.locator('#speed-slider').inputValue();
+  await page.locator('#body-list button', { hasText: 'Jupiter' }).click();
+  await page.locator('#explore').click();
+  await expect(page.locator('#back')).toBeVisible();
+  await page.locator('#experiments').click();
+  await page.locator('#experiment-list button', { hasText: 'Jupiter becomes a star' }).click();
+  await expect(page.locator('#back')).toBeHidden();
+  await expect(page.locator('#watch')).toBeVisible();
+  await page.locator('#undo').click();
+  await expect(page.locator('#watch')).toBeHidden();
+  await expect(page.locator('#speed-slider')).toHaveValue(speed);
+});

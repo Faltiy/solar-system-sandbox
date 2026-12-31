@@ -198,3 +198,17 @@ describe('asteroids are taken away', () => {
     for (const a of state(rocks)) expect(a.every(Number.isFinite)).toBe(true);
   });
 });
+
+test('undo brings back asteroids lost since', () => {
+  const { sim, rocks } = belt(200);
+  sim.run(40);
+  const before = state(rocks), saved = sim.save(), restore = rocks.save();
+  sim.setMass(0, sim.mass[0] * 300);
+  sim.run(3000);
+  expect(rocks.left).toBeLessThan(200);
+  sim.load(saved);
+  restore();
+  expect(state(rocks)).toEqual(before);
+  sim.run(400);
+  expect(rocks.left).toBeGreaterThan(190);
+});

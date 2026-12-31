@@ -142,3 +142,49 @@ describe('links with more than masses', () => {
     }
   });
 });
+
+describe('links after bodies met or were removed', () => {
+  const twice = (sim: Simulation) => {
+    const copy = new Simulation(createSolarSystem()), result = setupFromHash(setupToHash(readSetup(sim)));
+    expect('setup' in result && applySetup(copy, result.setup)).toBe(true);
+    return copy;
+  };
+  const place = (sim: Simulation, i: number) => [...sim.pos.subarray(3 * i, 3 * i + 3)] as [number, number, number];
+  const same = (a: Simulation, b: Simulation) => {
+    for (let i = 0; i < a.count; i++) {
+      expect(b.present(i)).toBe(a.present(i));
+      if (!a.present(i)) continue;
+      expect(b.mass[i] / a.mass[i]).toBeCloseTo(1, 9);
+      expect(b.radius[i] / a.radius[i]).toBeCloseTo(1, 9);
+      for (let k = 3 * i; k < 3 * i + 3; k++) expect(b.vel[k]).toBeCloseTo(a.vel[k], 6);
+    }
+  };
+
+  test('before time moves on, a merger is part of the start', () => {
+    const sim = new Simulation(createSolarSystem());
+    sim.setRadius(4, sim.radius[4] * 100);
+    sim.setPosition(4, place(sim, 3));
+    sim.setGravity(1.5);
+    sim.setMass(3, sim.bodies[3].mass * 5);
+    same(sim, twice(sim));
+    sim.removeBody(3);
+    same(sim, twice(sim));
+  });
+
+  test('a planet put back later still starts on its orbit', () => {
+    const sim = new Simulation(createSolarSystem());
+    sim.removeBody(3);
+    sim.run(200);
+    sim.putBack(3);
+    expect(sim.late).toBe(true);
+    same(new Simulation(createSolarSystem()), twice(sim));
+  });
+
+  test('the fastest speed and an empty system can be shared', () => {
+    const sim = new Simulation(createSolarSystem());
+    sim.setVelocity(3, [1e9, 1e9, 1e9]);
+    same(sim, twice(sim));
+    for (let i = 0; i < 9; i++) sim.removeBody(i);
+    same(sim, twice(sim));
+  });
+});

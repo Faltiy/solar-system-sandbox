@@ -80,6 +80,20 @@ export class Asteroids {
     this.version++;
   }
 
+  /** Remember every asteroid. The function returned puts them back. */
+  save(): () => void {
+    const { left, at } = this, bodyPos = this.bodyPos.slice(), bodyVel = this.bodyVel.slice();
+    const arrays = [this.x, this.y, this.z, this.vx, this.vy, this.vz, this.near], copies = arrays.map((a) => a.slice());
+    return () => {
+      arrays.forEach((a, k) => a.set(copies[k]));
+      this.left = left;
+      this.at = at;
+      this.bodyPos = bodyPos.slice();
+      this.bodyVel = bodyVel.slice();
+      this.version++;
+    };
+  }
+
   /** Start or stop moving with the simulation. While stopped, asteroids cost nothing at all. */
   run(on: boolean): void {
     const { onStep } = this.sim;

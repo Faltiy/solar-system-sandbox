@@ -1,5 +1,5 @@
 import { createSolarSystem } from '../data/bodies';
-import type { Simulation } from './simulation';
+import { MAX_SPEED, type Simulation } from './simulation';
 
 // The ranges of the sliders on the page.
 export const MAX_GRAVITY = 5;
@@ -7,7 +7,7 @@ export const MIN_MASS = 0.01;
 export const MAX_MASS = 1000;
 export const MIN_SIZE = 0.1;
 export const MAX_SIZE = 100;
-const FARTHEST = 1000; // AU, or AU per year: well past anything the page can do
+const FARTHEST = 1000; // AU, well past anywhere the page can put a body
 
 type Three = readonly [number, number, number];
 
@@ -39,13 +39,13 @@ export const REAL_NAMES: readonly string[] = createSolarSystem().map((b) => b.na
 const within = (x: unknown, min: number, max: number) => typeof x === 'number' && x >= min && x <= max;
 
 /** Whether every value is one the sliders could have set, and every name is known. */
-const three = (x: unknown) => x === undefined || (Array.isArray(x) && x.length === 3 && x.every((n) => within(n, -FARTHEST, FARTHEST)));
+const three = (x: unknown, most: number) => x === undefined || (Array.isArray(x) && x.length === 3 && x.every((n) => within(n, -most, most)));
 
 export function isValidSetup({ gravity, bodies = {}, removed = [] }: Setup): boolean {
   return (gravity === undefined || within(gravity, 0, MAX_GRAVITY))
-    && removed.length < REAL_NAMES.length && new Set(removed).size === removed.length && removed.every((name) => REAL_NAMES.includes(name))
+    && removed.length <= REAL_NAMES.length && new Set(removed).size === removed.length && removed.every((name) => REAL_NAMES.includes(name))
     && Object.entries(bodies).every(([name, { mass, size, place, velocity }]) =>
-      REAL_NAMES.includes(name) && three(place) && three(velocity)
+      REAL_NAMES.includes(name) && three(place, FARTHEST) && three(velocity, MAX_SPEED)
       && (size === undefined || within(size, MIN_SIZE, MAX_SIZE)) && (mass === undefined || within(mass, MIN_MASS, MAX_MASS)));
 }
 
@@ -62,8 +62,8 @@ export function applySetup(sim: Simulation, setup: Setup): boolean {
   // All in place before anything is checked for touching, or two that swap places would merge.
   for (const { i, place } of changed) if (place) sim.hold(i, [...place]);
   for (const { i, velocity } of changed) if (velocity) sim.setVelocity(i, [...velocity]);
+  for (const { i, size } of changed) if (size !== undefined) sim.setRadius(i, sim.bodies[i].radius * size, false);
   sim.settle();
-  for (const { i, size } of changed) if (size !== undefined) sim.setRadius(i, sim.bodies[i].radius * size);
   return true;
 }
 
@@ -78,7 +78,8 @@ function changedFrom(real: readonly number[], now: readonly number[], i: number)
 }
 
 /**
- * The current changes as a setup. Masses and sizes are the ones people chose, not what merging made of them.
+ * The current changes as a setup. Masses and sizes are the ones people chose, not what merging made of
+ * them, except that bodies which met before time moved on count as one from the start.
  * Places and speeds are those from before time moved on; see `sim.late` for whether others were changed later.
  */
 export function readSetup(sim: Simulation): Setup {
@@ -87,7 +88,7 @@ export function readSetup(sim: Simulation): Setup {
   for (const name of REAL_NAMES) {
     const i = find(sim, name);
     if (i < 0) continue;
-    if (sim.state[i] === 'removed') {
+    if (sim.state[i] === 'removed' || sim.goneAtStart[i]) {
       removed.push(name);
       continue;
     }

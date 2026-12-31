@@ -7,6 +7,7 @@ import { $ } from '../ui/dom';
 
 /** Start again from 1 January 2000 with a setup, and show it on the page. Returns false if it isn't valid. */
 export function loadSetup(app: App, setup: Setup): boolean {
+  for (const run of app.onLoad) run();
   app.reset(); // also clears lines and messages
   const valid = applySetup(app.sim, setup);
   app.sync();
@@ -75,14 +76,30 @@ export function experiments(app: App): void {
     view.frame('inner');
   });
 
+  app.remember.push(() => {
+    const was = running, speed = clock.daysPerSecond, before = speedBefore;
+    return () => {
+      if (was === running) return;
+      for (const run of app.onLoad) run(); // leave any close-up, which has a speed and view of its own
+      running = was;
+      speedBefore = before;
+      clock.daysPerSecond = speed;
+      describe();
+      view.frame(was?.radius ?? 'inner');
+    };
+  });
+  function describe(): void {
+    watch.textContent = running ? `${running.name}: ${running.watch}` : '';
+    watch.hidden = !running;
+  }
+
   function start(experiment: Experiment): void {
     if (!loadSetup(app, experiment.setup)) return;
     running = experiment;
     speedBefore = clock.daysPerSecond;
     clock.daysPerSecond = experiment.daysPerSecond;
     if (clock.paused) $('pause').click(); // so the button's text changes too
-    watch.textContent = `${experiment.name}: ${experiment.watch}`;
-    watch.hidden = false;
+    describe();
     view.frame(experiment.radius); // last, because the text above takes room from the picture
     app.sync();
   }

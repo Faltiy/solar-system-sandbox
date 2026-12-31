@@ -12,7 +12,7 @@ import { AsteroidPoints } from '../view/asteroids';
 const COUNT = 1000;
 
 /** The asteroid belt: a button that shows or hides it, and how many asteroids are left. */
-export function asteroids({ sim, clock, view, display, onRefresh, onReset }: App): void {
+export function asteroids({ sim, clock, view, display, onRefresh, onReset, remember }: App): void {
   const rocks = new Asteroids(sim, createAsteroids(COUNT, sim.bodies[0]));
   const points = new AsteroidPoints(sim, rocks);
   view.ecliptic.add(points);
@@ -39,6 +39,7 @@ export function asteroids({ sim, clock, view, display, onRefresh, onReset }: App
   };
   onRefresh.push(showCount);
   onReset.push(() => rocks.reset());
+  remember.push(() => rocks.save());
 
   display.add({
     id: 'asteroids', what: 'asteroids', key: 'b',

@@ -295,6 +295,24 @@ export function moons(app: App): void {
   };
   app.onEvent.push(leaveIfGone);
   app.onRestore.push(leaveIfGone);
+  app.remember.push(() => {
+    const o = open, moons = o?.moons.save(), behind = o?.behind ?? 0;
+    return () => {
+      if (!open) return;
+      if (open === o) {
+        moons!();
+        o.behind = behind;
+        o.view.clearLines();
+      } else {
+        restart(open, sim.time); // it was opened after the moment being brought back
+      }
+      showMass();
+    };
+  });
+  app.onLoad.push(() => {
+    leave(false);
+    if (leaving) finish(leaving); // at once, or the flight out would move the new camera
+  });
   app.onEscape.push(() => {
     if (!open) return false;
     leave(ui.contains(document.activeElement));

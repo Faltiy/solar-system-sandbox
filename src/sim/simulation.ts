@@ -24,6 +24,9 @@ const ESCAPE_CHECK_STEPS = 64;
 /** The most bodies there can be, counting merged and removed ones. */
 export const MAX_BODIES = 24;
 
+/** The speed of light, in AU per year. Nobody can set a body going faster. */
+export const MAX_SPEED = 63_241;
+
 export type BodyState = 'active' | 'escaped' | 'merged' | 'removed';
 export type SimEvent =
   | { type: 'merge'; survivor: number; absorbed: number }
@@ -49,6 +52,7 @@ export interface SavedState {
   readonly mergedInto: readonly number[];
   readonly chosenMass: readonly number[];
   readonly chosenRadius: readonly number[];
+  readonly goneAtStart: readonly boolean[];
   readonly startPos: readonly number[];
   readonly startVel: readonly number[];
   readonly removed: readonly (Removed | null)[];
@@ -86,6 +90,8 @@ export class Simulation {
   /** Places and velocities at the very start, with the changes made before time first moved on. */
   readonly startPos: number[] = [];
   readonly startVel: number[] = [];
+  /** Bodies that were taken in before time first moved on. Their mass belongs to the start of whatever took them in. */
+  readonly goneAtStart: boolean[] = [];
   /** Whether a speed or place was changed after time had moved on, which can't be repeated from the start. */
   late = false;
   readonly state: BodyState[] = [];
@@ -153,7 +159,7 @@ export class Simulation {
     this.radius = window(MAX_BODIES, n);
     this.invR2 = window((MAX_BODIES * (MAX_BODIES - 1)) / 2, (n * (n - 1)) / 2);
     this.alive = this.order.subarray(0, n);
-    this.state.length = this.mergedInto.length = this.chosenMass.length = this.chosenRadius.length = this.removed.length = n;
+    this.state.length = this.mergedInto.length = this.chosenMass.length = this.chosenRadius.length = this.goneAtStart.length = this.removed.length = n;
     this.startPos.length = this.startVel.length = 3 * n;
   }
 
@@ -164,6 +170,7 @@ export class Simulation {
     this.vel.set(b.velocity, 3 * i);
     this.mass[i] = this.chosenMass[i] = b.mass;
     this.radius[i] = this.chosenRadius[i] = b.radius;
+    this.goneAtStart[i] = false;
     for (let k = 0; k < 3; k++) {
       this.startPos[3 * i + k] = b.position[k];
       this.startVel[3 * i + k] = b.velocity[k];
@@ -203,17 +210,19 @@ export class Simulation {
 
   /** Change how a body moves, in AU per year, and nothing else about it. */
   setVelocity(i: number, velocity: Readonly<Vec3>): void {
+    const speed = Math.hypot(...velocity);
+    if (speed > MAX_SPEED) velocity = velocity.map((v) => (v * MAX_SPEED) / speed) as Vec3;
     if (!this.present(i) || !velocity.every(Number.isFinite)) return;
     this.vel.set(velocity, 3 * i);
     this.late ||= this.time > 0;
     this.settingsChanged();
   }
 
-  /** Change a body's size, in AU. It merges at once with anything it now touches. */
-  setRadius(i: number, radius: number): void {
+  /** Change a body's size, in AU. It merges at once with anything it now touches, unless `settle` is left for later. */
+  setRadius(i: number, radius: number, settle = true): void {
     if (!this.present(i) || !(radius > 0 && radius < Infinity)) return;
     this.radius[i] = this.chosenRadius[i] = radius;
-    this.settle();
+    if (settle) this.settle();
   }
 
   /** Move a body, keeping its velocity. It merges at once with anything it now touches. */
@@ -278,6 +287,7 @@ export class Simulation {
   putBack(i: number): void {
     const was = this.removed[i];
     if (!was) return;
+    this.late ||= this.time > 0;
     this.state[i] = was.state;
     this.removed[i] = null;
     const c = was.center, beside = c !== i && this.present(c);
@@ -304,7 +314,7 @@ export class Simulation {
   save(): SavedState {
     return {
       bodies: [...this.bodies], state: [...this.state], mergedInto: [...this.mergedInto], chosenMass: [...this.chosenMass],
-      chosenRadius: [...this.chosenRadius], startPos: [...this.startPos], startVel: [...this.startVel],
+      chosenRadius: [...this.chosenRadius], goneAtStart: [...this.goneAtStart], startPos: [...this.startPos], startVel: [...this.startVel],
       removed: [...this.removed],
       origin: [...this.origin], originVel: [...this.originVel], events: [...this.events],
       numbers: NUMBERS.map((key) => this[key].slice()), settings: SETTINGS.map((key) => this[key]),
@@ -313,7 +323,7 @@ export class Simulation {
 
   load(saved: SavedState): void {
     this.setBodies(saved.bodies);
-    for (const key of ['state', 'mergedInto', 'chosenMass', 'chosenRadius', 'startPos', 'startVel', 'removed', 'origin', 'originVel', 'events'] as const) {
+    for (const key of ['state', 'mergedInto', 'chosenMass', 'chosenRadius', 'goneAtStart', 'startPos', 'startVel', 'removed', 'origin', 'originVel', 'events'] as const) {
       (this[key] as unknown[]).splice(0, Infinity, ...saved[key]);
     }
     NUMBERS.forEach((key, k) => this[key].set(saved.numbers[k]));
@@ -500,14 +510,19 @@ export class Simulation {
     return Math.hypot(pos[3 * i] - pos[3 * j], pos[3 * i + 1] - pos[3 * j + 1], pos[3 * i + 2] - pos[3 * j + 2]);
   }
 
+  private noteStart(i: number): void {
+    if (!this.present(i)) return; // a removed body has lost its velocity, and may be put back
+    for (let k = 3 * i; k < 3 * i + 3; k++) {
+      this.startPos[k] = this.pos[k];
+      this.startVel[k] = this.vel[k];
+    }
+  }
+
   private settingsChanged(): void {
     this.changes++;
     this.fine = false;
     if (this.time === 0) {
-      for (let k = 0; k < 3 * this.count; k++) {
-        this.startPos[k] = this.pos[k];
-        this.startVel[k] = this.vel[k];
-      }
+      for (let i = 0; i < this.count; i++) this.noteStart(i);
     }
     this.steerOrigin();
     this.computeForces();
@@ -585,6 +600,12 @@ export class Simulation {
         state[gone] = 'merged';
         this.alive.copyWithin(this.alive.indexOf(gone), this.alive.indexOf(gone) + 1, this.live--);
         this.mergedInto[gone] = keep;
+        if (this.time === 0) {
+          this.goneAtStart[gone] = true;
+          this.chosenMass[keep] = total;
+          this.chosenRadius[keep] = radius[keep];
+          this.noteStart(keep);
+        }
         this.events.push({ type: 'merge', survivor: keep, absorbed: gone });
         this.fine = false;
         this.computeForces();

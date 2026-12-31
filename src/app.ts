@@ -29,6 +29,10 @@ export interface App {
   readonly onReset: (() => void)[];
   /** Call `history.begin()` just before people change the simulation, so they can undo it. */
   readonly history: Pick<History, keyof History>;
+  /** What else to undo besides the simulation: each returns a function that brings back how things are now. */
+  readonly remember: (() => () => void)[];
+  /** Runs just before an experiment or a link replaces everything. */
+  readonly onLoad: (() => void)[];
   /** Runs after an undo or a cancelled drag has put the simulation back to an earlier moment. */
   readonly onRestore: (() => void)[];
   /** The drag in progress, or null. Time holds still meanwhile, and `sim.pos` and `sim.vel` show the result so far. */

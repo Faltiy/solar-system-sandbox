@@ -53,13 +53,14 @@ function start(): void {
   const view = new View($<HTMLCanvasElement>('view'), $('labels'), { above: [$('bodies'), $('panel')], below: $('controls') }, sim);
   const display = new Display($('show-list'), $('show'));
   const history = new History(
-    () => ({ sim: sim.save(), lines: view.markTrails() }),
+    () => ({ sim: sim.save(), lines: view.markTrails(), rest: app.remember.map((save) => save()) }),
     (saved) => {
       sim.load(saved.sim);
       clock.reset();
       matchBodies();
       view.rewindTrails(saved.lines);
       if (view.selected >= 0 && !sim.present(view.selected)) select(-1);
+      for (const restore of saved.rest) restore();
       for (const run of app.onRestore) run();
       sync();
     },
@@ -67,7 +68,7 @@ function start(): void {
   const app: App = {
     sim, clock, view, display, select, say, sync, reset,
     onRefresh: [], onSelect: [], onReset: [], onEvent: [], onEscape: [() => display.close()],
-    history, onRestore: [], drag: null, onDrag: [],
+    history, onRestore: [], remember: [], onLoad: [], drag: null, onDrag: [],
   };
   const names: string[] = [];
   const named = (i: number) => (i === SUN ? 'the Sun' : names[i]);

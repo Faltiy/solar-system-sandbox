@@ -112,6 +112,22 @@ export class MoonSimulation {
     this.start(years);
   }
 
+  /** Remember everything that changes. The function returned puts it back. */
+  save(): () => void {
+    const arrays = [this.pos, this.vel, this.acc, this.mass, this.radius], copies = arrays.map((a) => a.slice());
+    const { gravity, time, changed, absorbed, planetMultiple, step, rate2, contact } = this;
+    const state = [...this.state], mergedInto = [...this.mergedInto];
+    const sun = structuredClone(this.sun);
+    return () => {
+      arrays.forEach((a, k) => a.set(copies[k]));
+      Object.assign(this, { gravity, time, changed, absorbed, planetMultiple, step, rate2, contact });
+      Object.assign(this.state, state);
+      Object.assign(this.mergedInto, mergedInto);
+      Object.assign(this.sun, structuredClone(sun));
+      this.events.length = 0;
+    };
+  }
+
   /** Put every moon on its real orbit for a date. */
   start(years: number): void {
     this.time = years;
