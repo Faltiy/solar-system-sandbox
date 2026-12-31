@@ -4,13 +4,16 @@ import { Clock, MAX_DAYS_PER_SECOND, MIN_DAYS_PER_SECOND } from './sim/clock';
 import { Simulation } from './sim/simulation';
 import { KG_PER_SOLAR_MASS, KM_S_PER_AU_YEAR } from './sim/units';
 import type { App } from './app';
+import { looks } from './features/looks';
 import { Display } from './ui/display';
 import { $, setText } from './ui/dom';
 import { formatKg, formatMultiple, formatTime, massNote, massSliderMax, speedParts } from './ui/format';
 import { View } from './view/view';
 
 /** Parts of the page that stand on their own. Each is installed once, in this order. */
-const FEATURES: ((app: App) => void)[] = [];
+const FEATURES: ((app: App) => void)[] = [
+  looks,
+];
 
 const SUN = 0;
 

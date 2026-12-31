@@ -57,7 +57,6 @@ export class View {
   readonly drawn: Drawn[];
   private readonly light = new THREE.PointLight('#fff4dd', 3, 0, 0);
   private readonly stars = makeStars();
-  private readonly ring: THREE.Mesh;
   private readonly followed = new THREE.Vector3();
   private readonly v = new THREE.Vector3();
   private showTrails = true;
@@ -68,7 +67,7 @@ export class View {
     this.ecliptic.rotation.x = -Math.PI / 2;
     this.scene.add(this.ecliptic, this.stars, this.light, new THREE.AmbientLight('#ffffff', 0.55));
 
-    const sphere = new THREE.SphereGeometry(1, 48, 32);
+    const sphere = new THREE.SphereGeometry(1, 72, 48);
     this.drawn = sim.bodies.map((b, i) => {
       const material = i === 0
         ? new THREE.MeshBasicMaterial({ color: b.color })
@@ -92,13 +91,6 @@ export class View {
         labelX: 0, labelY: 0, labelShown: false, x: 0, y: 0, radius: 0, onScreen: false,
       };
     });
-
-    this.ring = new THREE.Mesh(
-      new THREE.RingGeometry(1.3, 2.1, 64),
-      new THREE.MeshBasicMaterial({ color: '#cbbd86', side: THREE.DoubleSide, transparent: true, opacity: 0.6 }),
-    );
-    this.ring.rotation.x = -1.1;
-    this.drawn[sim.bodies.findIndex((b) => b.name === 'Saturn')]?.mesh.add(this.ring);
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
@@ -195,7 +187,7 @@ export class View {
   render(ahead: number, running: boolean): void {
     if (devicePixelRatio !== this.pixelRatio) this.resize();
     const near = this.drawnRadius(this.following ? this.selected : 0);
-    this.controls.minDistance = near > CLOSEST ? near * ROOM : CLOSEST;
+    this.controls.minDistance = Math.max(CLOSEST, near * ROOM);
     // Moving the camera marks the picture as stale, also while it glides to a stop.
     this.controls.update();
     if (!running && !this.stale) return;
