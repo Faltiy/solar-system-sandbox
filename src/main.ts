@@ -10,6 +10,7 @@ import { ghosts } from './features/ghosts';
 import { path } from './features/path';
 import { Display } from './ui/display';
 import { $, setText } from './ui/dom';
+import { stars } from './features/stars';
 import { formatKg, formatMultiple, formatTime, massNote, massSliderMax, speedParts } from './ui/format';
 import { View } from './view/view';
 
@@ -20,6 +21,7 @@ const FEATURES: ((app: App) => void)[] = [
   looks,
   path,
   ghosts,
+  stars,
 ];
 
 const SUN = 0;

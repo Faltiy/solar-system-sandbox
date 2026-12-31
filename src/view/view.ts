@@ -42,13 +42,19 @@ export class View {
   readonly ecliptic = new THREE.Group();
   /** Called before every drawn frame, after the camera and bodies have been placed. */
   readonly layers: (() => void)[] = [];
+  /** Called after the bodies' names have been placed, to add names where there is room left in `taken`. */
+  readonly overlays: (() => void)[] = [];
+  /** Asked what is at a point where no body is, and told whether it was clicked. Returns whether something is there. */
+  readonly behind: ((x: number, y: number, clicked: boolean) => boolean)[] = [];
+  /** What lies beyond the solar system. Show stars and Hide stars switch it. */
+  readonly sky = new THREE.Group();
 
   private stale = true;
   private width = 1;
   private height = 1;
   private pixelRatio = 0;
   private readonly order: number[] = [];
-  private readonly taken: { x: number; y: number; w: number }[] = [];
+  readonly taken: { x: number; y: number; w: number }[] = [];
   private showNames = true;
   private readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -56,7 +62,6 @@ export class View {
   private readonly controls: OrbitControls;
   readonly drawn: Drawn[];
   private readonly light = new THREE.PointLight('#fff4dd', 3, 0, 0);
-  private readonly stars = makeStars();
   private readonly followed = new THREE.Vector3();
   private readonly v = new THREE.Vector3();
   private showTrails = true;
@@ -65,7 +70,7 @@ export class View {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
     this.scene.background = new THREE.Color('#05070f');
     this.ecliptic.rotation.x = -Math.PI / 2;
-    this.scene.add(this.ecliptic, this.stars, this.light, new THREE.AmbientLight('#ffffff', 0.55));
+    this.scene.add(this.ecliptic, this.sky, this.light, new THREE.AmbientLight('#ffffff', 0.55));
 
     const sphere = new THREE.SphereGeometry(1, 72, 48);
     this.drawn = sim.bodies.map((b, i) => {
@@ -167,7 +172,7 @@ export class View {
   }
 
   setStarsVisible(on: boolean): void {
-    this.stars.visible = on;
+    this.sky.visible = on;
     this.invalidate();
   }
 
@@ -205,7 +210,6 @@ export class View {
       this.followed.copy(p);
     }
     camera.updateMatrixWorld();
-    this.stars.position.copy(camera.position);
     this.light.position.copy(drawn[0].mesh.position);
     this.light.visible = sim.state[0] !== 'merged';
 
@@ -228,6 +232,7 @@ export class View {
     });
     for (const layer of this.layers) layer();
     this.placeLabels();
+    for (const overlay of this.overlays) overlay();
     this.renderer.render(this.scene, camera);
   }
 
@@ -305,11 +310,17 @@ export class View {
     });
     canvas.addEventListener('pointermove', (e) => {
       if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > DRAG_LIMIT) start = null;
-      if (down.size === 0) canvas.style.cursor = this.bodyAt(e.clientX, e.clientY) >= 0 ? 'pointer' : 'grab';
+      if (down.size > 0) return;
+      const found = this.bodyAt(e.clientX, e.clientY) >= 0 || this.behind.some((look) => look(e.clientX, e.clientY, false));
+      canvas.style.cursor = found ? 'pointer' : 'grab';
     });
     canvas.addEventListener('pointerup', (e) => {
       down.delete(e.pointerId);
-      if (start) this.onPick(this.bodyAt(e.clientX, e.clientY));
+      if (start) {
+        const body = this.bodyAt(e.clientX, e.clientY);
+        this.onPick(body);
+        if (body < 0) this.behind.some((look) => look(e.clientX, e.clientY, true));
+      }
       start = null;
     });
     canvas.addEventListener('pointercancel', (e) => {
@@ -343,18 +354,4 @@ export class View {
     // Shift the picture so its center sits in the middle of the clear area.
     this.camera.setViewOffset(width, height, 0, (height - top - bottom) / 2, width, height);
   }
-}
-
-function makeStars(): THREE.Points {
-  const points = new Float32Array(3 * 1500);
-  const v = new THREE.Vector3();
-  for (let i = 0; i < points.length; i += 3) v.randomDirection().multiplyScalar(1000).toArray(points, i);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(points, 3));
-  const stars = new THREE.Points(geometry, new THREE.PointsMaterial({
-    color: '#8f9bc4', size: 1.4, sizeAttenuation: false, depthTest: false, depthWrite: false, transparent: true, opacity: 0.7,
-  }));
-  stars.renderOrder = -1;
-  stars.frustumCulled = false;
-  return stars;
 }

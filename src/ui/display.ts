@@ -45,6 +45,7 @@ export class Display {
       change(shown);
     };
     const flip = () => {
+      if (button.disabled) return;
       shown = !shown;
       this.saved[id] = shown;
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.saved)); } catch { /* storage is blocked */ }
