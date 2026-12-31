@@ -32,10 +32,12 @@ for (const name of ['Sun', 'Mercury', 'Venus', 'Earth', 'Mars', 'Jupiter', 'Satu
 test('nothing more is drawn once a surface has loaded and time is paused', async ({ page }) => {
   await page.locator('#pause').click();
   await visit(page, 'Saturn');
-  await page.waitForTimeout(1000);
-  const count = await draws(page);
-  await page.waitForTimeout(600);
-  expect(await draws(page)).toBe(count);
+  // The path ahead may still be filling in, but that has to come to an end.
+  await expect.poll(async () => {
+    const count = await draws(page);
+    await page.waitForTimeout(600);
+    return (await draws(page)) - count;
+  }, { timeout: 30_000 }).toBe(0);
 });
 
 test('the page says how long a day is and when spin is slowed', async ({ page }) => {

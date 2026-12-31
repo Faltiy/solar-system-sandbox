@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { STAR_NAMES } from '../../src/data/star-names';
 import { starDirection } from '../../src/view/sky';
-import { expect, test } from './helpers';
+import { expect, test, toggle } from './helpers';
 
 const names = (page: Page) => page.locator('.star-label:visible');
 const figures = (page: Page) => page.locator('.constellation-label:visible');
@@ -45,7 +45,7 @@ async function face(page: Page, name: string): Promise<{ x: number; y: number }>
 test.beforeEach(({ page }) => page.locator('#pause').click());
 
 test('no names overlap, all the way around', async ({ page }) => {
-  await page.locator('#show-constellations').click();
+  await toggle(page, 'constellations');
   await lookUp(page);
   let most = 0;
   for (let turn = 0; turn < 8; turn++) {
@@ -68,7 +68,7 @@ test('star names have their own button, which rests while the stars are hidden',
   await lookUp(page);
   await expect(names(page)).not.toHaveCount(0);
   const planets = await page.locator('.label:visible').count();
-  await page.locator('#show-star-names').click();
+  await toggle(page, 'star-names');
   await expect(names(page)).toHaveCount(0);
   await expect(page.locator('.label:visible')).toHaveCount(planets);
   await page.keyboard.press('t');
@@ -76,12 +76,12 @@ test('star names have their own button, which rests while the stars are hidden',
   await page.keyboard.press('n');
   await expect(page.locator('.label:visible')).toHaveCount(0);
   await expect(names(page)).not.toHaveCount(0);
-  await page.locator('#show-stars').click();
+  await toggle(page, 'stars');
   await expect(names(page)).toHaveCount(0);
   await expect(page.locator('#show-star-names')).toBeDisabled();
   await page.keyboard.press('t');
   await expect(page.locator('#show-star-names')).toHaveText('Hide star names');
-  await page.locator('#show-stars').click();
+  await toggle(page, 'stars');
   await expect(names(page)).not.toHaveCount(0);
   await expect(page.locator('#show-star-names')).toBeEnabled();
 });
@@ -89,11 +89,11 @@ test('star names have their own button, which rests while the stars are hidden',
 test('constellations start hidden, stay when the orbit lines go, and go with the stars', async ({ page }) => {
   await lookUp(page);
   await expect(figures(page)).toHaveCount(0);
-  await page.locator('#show-constellations').click();
+  await toggle(page, 'constellations');
   await expect(figures(page)).not.toHaveCount(0);
-  await page.locator('#show-lines').click();
+  await toggle(page, 'lines');
   await expect(figures(page)).not.toHaveCount(0);
-  await page.locator('#show-stars').click();
+  await toggle(page, 'stars');
   await expect(figures(page)).toHaveCount(0);
   await expect(page.locator('#show-constellations')).toBeDisabled();
 });

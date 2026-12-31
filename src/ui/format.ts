@@ -9,7 +9,8 @@ export function formatTime(years: number): string {
   return `${years.toFixed(2)} years${day}`;
 }
 
-export function speedParts(days: number): { number: string; unit: 'days' | 'years' } {
+export function speedParts(days: number): { number: string; unit: 'hours' | 'days' | 'years' } {
+  if (days < 0.9999) return { number: (days * 24).toFixed(1), unit: 'hours' };
   return days < DAYS_PER_YEAR
     ? { number: days.toFixed(days < 10 ? 1 : 0), unit: 'days' }
     : { number: (days / DAYS_PER_YEAR).toFixed(1), unit: 'years' };

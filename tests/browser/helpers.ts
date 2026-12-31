@@ -35,3 +35,9 @@ export async function setSlider(page: Page, id: string, value: number): Promise<
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }, value);
 }
+
+/** Press one of the buttons in the Show menu, such as `lines` or `star-names`. */
+export async function toggle(page: Page, what: string): Promise<void> {
+  if (!(await page.locator('#show-list').isVisible())) await page.locator('#show').click();
+  await page.locator(`#show-${what}`).click();
+}

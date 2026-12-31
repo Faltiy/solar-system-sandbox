@@ -43,7 +43,7 @@ export function toEcliptic([x, y, z]: Vec3): Vec3 {
 }
 
 /** Unit vector along a body's IAU north pole, in ecliptic coordinates. */
-export function pole({ poleRa, poleDec }: Spin): Vec3 {
+export function pole({ poleRa, poleDec }: Pick<Spin, 'poleRa' | 'poleDec'>): Vec3 {
   const a = poleRa * RADIANS, d = poleDec * RADIANS;
   return toEcliptic([Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d)]);
 }

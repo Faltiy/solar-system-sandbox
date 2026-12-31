@@ -32,6 +32,19 @@ interface Drawn {
   onScreen: boolean;
 }
 
+/** Takes the camera to one planet at its true size, without changing what the rest of the view knows. */
+export interface Closeup {
+  readonly planet: number;
+  /** From 0, with bodies drawn as large as usual, to 1, with true sizes. */
+  readonly depth: number;
+  /** Called for every drawn frame once the planet is in place. Moves the camera and the moons. */
+  move(planet: THREE.Vector3, ahead: number): void;
+  /** Whether the camera has moved since the last drawn frame, however little. */
+  moved(): boolean;
+  /** Whether something is at a point on screen. With `chosen`, select it. */
+  pick(x: number, y: number, chosen: boolean): boolean;
+}
+
 /** Draws the simulation. It reads positions and never changes them. */
 export class View {
   selected = -1;
@@ -49,24 +62,26 @@ export class View {
   /** What lies beyond the solar system. Show stars and Hide stars switch it. */
   readonly sky = new THREE.Group();
 
+  closeup: Closeup | null = null;
+
   private stale = true;
   private width = 1;
   private height = 1;
   private pixelRatio = 0;
   private readonly order: number[] = [];
   readonly taken: { x: number; y: number; w: number }[] = [];
-  private showNames = true;
+  showNames = true;
   private readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(45, 1, 0.001, 1e7);
-  private readonly controls: OrbitControls;
+  readonly controls: OrbitControls;
   readonly drawn: Drawn[];
   private readonly light = new THREE.PointLight('#fff4dd', 3, 0, 0);
   private readonly followed = new THREE.Vector3();
   private readonly v = new THREE.Vector3();
-  private showTrails = true;
+  showTrails = true;
 
-  constructor(private readonly canvas: HTMLCanvasElement, labels: HTMLElement, private readonly cards: { above: HTMLElement[]; below: HTMLElement }, private readonly sim: Simulation) {
+  constructor(readonly canvas: HTMLCanvasElement, labels: HTMLElement, private readonly cards: { above: HTMLElement[]; below: HTMLElement }, private readonly sim: Simulation) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
     this.scene.background = new THREE.Color('#05070f');
     this.ecliptic.rotation.x = -Math.PI / 2;
@@ -183,7 +198,8 @@ export class View {
 
   /** A body's drawn radius in AU when it is not enlarged to stay visible. It grows with every merge. */
   drawnRadius(i: number): number {
-    return this.drawn[i].size * Math.max(1, this.sim.radius[i] / this.sim.bodies[i].radius);
+    const size = this.drawn[i].size * Math.max(1, this.sim.radius[i] / this.sim.bodies[i].radius);
+    return this.closeup ? size * (this.sim.radius[i] / size) ** this.closeup.depth : size;
   }
 
   /**
@@ -192,17 +208,20 @@ export class View {
    */
   render(ahead: number, running: boolean): void {
     if (devicePixelRatio !== this.pixelRatio) this.resize();
-    const near = this.drawnRadius(this.following ? this.selected : 0);
-    this.controls.minDistance = Math.max(CLOSEST, near * ROOM);
+    const near = this.drawnRadius(this.closeup?.planet ?? (this.following ? this.selected : 0));
+    this.controls.minDistance = this.closeup ? near * ROOM : Math.max(CLOSEST, near * ROOM);
     // Moving the camera marks the picture as stale, also while it glides to a stop.
     this.controls.update();
+    if (this.closeup?.moved()) this.stale = true;
     if (!running && !this.stale) return;
     this.stale = false;
     const { sim, camera, controls, drawn } = this;
     drawn.forEach((d, i) => {
       if (sim.state[i] !== 'merged') this.place(i, ahead, d.mesh.position);
     });
-    if (this.following) {
+    if (this.closeup) {
+      this.closeup.move(drawn[this.closeup.planet].mesh.position, ahead);
+    } else if (this.following) {
       const p = drawn[this.selected].mesh.position;
       this.v.copy(p).sub(this.followed);
       camera.position.add(this.v);
@@ -214,18 +233,21 @@ export class View {
     this.light.visible = sim.state[0] !== 'merged';
 
     const { width, height } = this;
+    const depth = this.closeup?.depth ?? 0;
+    this.ecliptic.visible = depth < 0.5;
     const perPixel = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / height;
     drawn.forEach((d, i) => {
-      const present = sim.state[i] !== 'merged';
+      const near = i === this.closeup?.planet || i === 0;
+      const present = sim.state[i] !== 'merged' && (near || depth < 1);
       d.mesh.visible = present;
-      const depth = -this.v.copy(d.mesh.position).applyMatrix4(camera.matrixWorldInverse).z;
-      const scale = Math.max(this.drawnRadius(i), d.pixels * perPixel * depth);
-      d.mesh.scale.setScalar(Math.max(scale, 1e-6));
+      const away = -this.v.copy(d.mesh.position).applyMatrix4(camera.matrixWorldInverse).z;
+      const scale = Math.max(this.drawnRadius(i), (d.pixels * (1 - depth) + (near ? depth : 0)) * perPixel * away);
+      d.mesh.scale.setScalar(Math.max(scale, 1e-9));
       this.v.copy(d.mesh.position).project(camera);
       d.x = ((this.v.x + 1) / 2) * width;
       d.y = ((1 - this.v.y) / 2) * height;
-      d.radius = scale / (perPixel * Math.max(depth, 1e-6));
-      d.onScreen = present && depth > 0 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
+      d.radius = scale / (perPixel * Math.max(away, 1e-9));
+      d.onScreen = present && away > 0 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
 
       d.line.visible = this.showTrails && d.trail.length > 0;
       if (d.line.visible) d.line.refresh(present ? d.mesh.position : null);
@@ -311,15 +333,18 @@ export class View {
     canvas.addEventListener('pointermove', (e) => {
       if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > DRAG_LIMIT) start = null;
       if (down.size > 0) return;
-      const found = this.bodyAt(e.clientX, e.clientY) >= 0 || this.behind.some((look) => look(e.clientX, e.clientY, false));
+      const { clientX: x, clientY: y } = e;
+      const found = this.closeup ? this.closeup.pick(x, y, false) : this.bodyAt(x, y) >= 0 || this.behind.some((look) => look(x, y, false));
       canvas.style.cursor = found ? 'pointer' : 'grab';
     });
     canvas.addEventListener('pointerup', (e) => {
       down.delete(e.pointerId);
-      if (start) {
-        const body = this.bodyAt(e.clientX, e.clientY);
+      const { clientX: x, clientY: y } = e;
+      if (start && this.closeup) this.closeup.pick(x, y, true);
+      else if (start) {
+        const body = this.bodyAt(x, y);
         this.onPick(body);
-        if (body < 0) this.behind.some((look) => look(e.clientX, e.clientY, true));
+        if (body < 0) this.behind.some((look) => look(x, y, true));
       }
       start = null;
     });
@@ -330,7 +355,7 @@ export class View {
   }
 
   /** Canvas size, and the top and bottom of the part no card covers. */
-  private area(): { width: number; height: number; top: number; bottom: number } {
+  area(): { width: number; height: number; top: number; bottom: number } {
     const width = this.canvas.clientWidth || 1, height = this.canvas.clientHeight || 1;
     // Cards that span the screen, as on a phone, cover the top. On wider screens they sit at the sides.
     const covering = this.cards.above.map((c) => c.getBoundingClientRect()).filter((r) => r.width > width * 0.6);

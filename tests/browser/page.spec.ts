@@ -1,4 +1,4 @@
-import { draws, expect, pick, setSlider, test } from './helpers';
+import { draws, expect, pick, setSlider, test, toggle } from './helpers';
 
 test('time runs, pauses and resumes', async ({ page }) => {
   const time = page.locator('#time');
@@ -41,7 +41,7 @@ test('nothing is drawn while paused and untouched, but changes still show', asyn
   let count = await draws(page);
   await page.waitForTimeout(700);
   expect(await draws(page)).toBe(count);
-  const changes = [() => pick(page, 'Mars'), () => page.locator('#show-lines').click(), () => page.locator('#whole').click(), () => page.setViewportSize({ width: 1000, height: 700 })];
+  const changes = [() => pick(page, 'Mars'), () => toggle(page, 'lines'), () => page.locator('#whole').click(), () => page.setViewportSize({ width: 1000, height: 700 })];
   for (const change of changes) {
     count = await draws(page);
     await change();
