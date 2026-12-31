@@ -143,11 +143,11 @@ test('there are at least eight experiments, all different and all checked', () =
 });
 
 for (const { name, watch } of EXPERIMENTS) {
-  test(`${name}: ${watch}`, () => PROMISES[name](new Run(name)));
-
-  test(`${name} does not flood the page with messages`, () => {
-    // At most one message per planet, even over a long run.
-    const { log } = new Run(name).until(100);
+  test(`${name}: ${watch}`, () => {
+    const run = new Run(name);
+    PROMISES[name](run);
+    // It must not flood the page either: at most one message per planet, even over a long run.
+    const { log } = run.until(100);
     expect(log.length, log.join(', ')).toBeLessThanOrEqual(PLANETS.length);
   });
 }

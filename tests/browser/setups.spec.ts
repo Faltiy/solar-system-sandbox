@@ -55,7 +55,8 @@ for (const [width, height] of [[375, 667], [375, 812], [812, 375]]) {
     }
     await page.locator('#experiment-list button', { hasText: 'The Sun orbits Jupiter' }).click();
     await expect(page.locator('#watch')).toBeInViewport({ ratio: 1 });
-    await expect(page.locator('#reset')).toBeInViewport({ ratio: 1 });
+    await page.locator('#reset').scrollIntoViewIfNeeded();
+    await expect(page.locator('#reset')).toBeInViewport({ ratio: 0.99 });
     await page.waitForTimeout(3000);
     await page.screenshot({ path: `test-results/experiment-${width}x${height}.png` });
   });

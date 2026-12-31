@@ -5,6 +5,7 @@ import { Simulation } from './sim/simulation';
 import { KG_PER_SOLAR_MASS, KM_S_PER_AU_YEAR } from './sim/units';
 import type { App } from './app';
 import { experiments, links } from './features/setups';
+import { looks } from './features/looks';
 import { Display } from './ui/display';
 import { $, setText } from './ui/dom';
 import { formatKg, formatMultiple, formatTime, massNote, massSliderMax, speedParts } from './ui/format';
@@ -14,6 +15,7 @@ import { View } from './view/view';
 const FEATURES: ((app: App) => void)[] = [
   experiments,
   links,
+  looks,
 ];
 
 const SUN = 0;
