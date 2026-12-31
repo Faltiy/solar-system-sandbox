@@ -110,4 +110,9 @@ canvas:focus-visible { outline-offset: -3px; }
   .bar .row { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior: contain; padding-bottom: 4px; }
   .bar .row > button { flex: none; }
 }
+#spin-note-brief { display: none; }
+@media (max-width: 720px), (max-height: 620px) {
+  #spin-note { display: none; }
+  #spin-note-brief:not(:empty) { display: block; max-width: 150px; }
+}
 #marker { position: absolute; left: 0; top: 0; border: 2px solid var(--accent); border-radius: 50%; }

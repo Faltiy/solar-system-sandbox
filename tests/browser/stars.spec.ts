@@ -1,26 +1,10 @@
 import type { Page } from '@playwright/test';
 import { STAR_NAMES } from '../../src/data/star-names';
 import { starDirection } from '../../src/view/sky';
-import { expect, test, toggle } from './helpers';
+import { expect, press, settle, test, toggle } from './helpers';
 
 const names = (page: Page) => page.locator('.star-label:visible');
 const figures = (page: Page) => page.locator('.constellation-label:visible');
-
-/** Press a key on the picture many times at once, which is far quicker than one by one. */
-const press = (page: Page, key: string, times: number) => page.locator('#view').evaluate((canvas, [k, n]) => {
-  for (let i = 0; i < n; i++) canvas.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
-}, [key, times] as const);
-
-/** Wait for the camera to glide to a stop. */
-async function settle(page: Page): Promise<void> {
-  const places = () => page.locator('#labels').evaluate((e) => [...e.children].map((c) => (c as HTMLElement).style.transform).join());
-  let last = '', now = await places();
-  while (now !== last) {
-    await page.waitForTimeout(250);
-    last = now;
-    now = await places();
-  }
-}
 
 /** The page opens looking down at the planets. Level out to face the sky. */
 async function lookUp(page: Page): Promise<void> {

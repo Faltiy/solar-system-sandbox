@@ -1,24 +1,30 @@
 import type { Page } from '@playwright/test';
-import { expect, pick, setSlider, test } from './helpers';
+import { caughtUp, expect, pick, setSlider, test } from './helpers';
 
 const row = (page: Page, name: string) => page.locator('#body-list button', { hasText: name });
 const marker = async (page: Page) => {
-  await page.waitForTimeout(150);
+  await caughtUp(page);
   const b = (await page.locator('#marker').boundingBox())!;
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 };
 const pause = (page: Page) => page.locator('#pause').click();
-/** Try points out from the selected body until the pointer is over the arrow's tip. */
+/** Try points out from the selected body until the pointer would be over the arrow's tip, then move there. */
 async function findTip(page: Page) {
   const c = await marker(page);
-  for (let r = 20; r < 200; r += 10) {
-    for (let a = 0; a < 2 * Math.PI; a += 12 / r) {
-      const x = c.x + r * Math.cos(a), y = c.y + r * Math.sin(a);
-      await page.mouse.move(x, y);
-      if (await page.locator('#view').evaluate((el) => (el as HTMLElement).style.cursor === 'move')) return { x, y };
+  // Tried inside the page: hundreds of real mouse moves take too long when drawing in software.
+  const tip = await page.locator('#view').evaluate((view, c) => {
+    for (let r = 20; r < 200; r += 10) {
+      for (let a = 0; a < 2 * Math.PI; a += 12 / r) {
+        const x = c.x + r * Math.cos(a), y = c.y + r * Math.sin(a);
+        view.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, bubbles: true }));
+        if ((view as HTMLElement).style.cursor === 'move') return { x, y };
+      }
     }
-  }
-  throw new Error('no arrow tip');
+    return null;
+  }, c);
+  if (!tip) throw new Error('no arrow tip');
+  await page.mouse.move(tip.x, tip.y);
+  return tip;
 }
 
 test('speed and size can be changed, undone and reset', async ({ page }) => {
@@ -40,7 +46,8 @@ test('speed and size can be changed, undone and reset', async ({ page }) => {
 test('undo goes back in time', async ({ page }) => {
   await pause(page);
   await setSlider(page, '#gravity', 2);
-  const time = await page.locator('#time').textContent(); // now up to date with the pause
+  await caughtUp(page);
+  const time = await page.locator('#time').textContent();
   await pause(page);
   await page.waitForTimeout(600);
   await pause(page);
@@ -186,7 +193,7 @@ for (const reduced of [false, true]) {
       if (!reduced) await page.waitForTimeout(1500);
       await expect(page.locator('#name')).toHaveText(name);
       await expect(page.locator('#follow')).toBeChecked();
-      await page.waitForTimeout(200);
+      await caughtUp(page);
       const box = (await page.locator('#marker').boundingBox())!;
       expect((box.width - 12) / 800, name).toBeGreaterThan(0.28);
       expect((box.width - 12) / 800, name).toBeLessThan(0.4);

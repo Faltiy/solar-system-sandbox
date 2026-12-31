@@ -1,4 +1,4 @@
-import { draws, expect, pick, setSlider, test, toggle } from './helpers';
+import { caughtUp, draws, expect, pick, setSlider, test, toggle } from './helpers';
 
 test('time runs, pauses and resumes', async ({ page }) => {
   const time = page.locator('#time');
@@ -6,7 +6,7 @@ test('time runs, pauses and resumes', async ({ page }) => {
   await expect(time).not.toHaveText(first!);
   await page.locator('#pause').click();
   await expect(page.locator('#pause')).toHaveText('Resume');
-  await page.waitForTimeout(200);
+  await caughtUp(page);
   const still = await time.textContent();
   await page.waitForTimeout(400);
   await expect(time).toHaveText(still!);
@@ -55,6 +55,7 @@ test('clicking a name selects its body', async ({ page }) => {
   await page.locator('#whole').click();
   const label = page.locator('.label', { hasText: 'Neptune' });
   await expect(label).toBeVisible();
+  await caughtUp(page);
   const box = (await label.boundingBox())!;
   await page.mouse.move(box.x + box.width - 3, box.y + box.height / 2);
   await expect(page.locator('#view')).toHaveCSS('cursor', 'pointer');
@@ -116,5 +117,25 @@ for (const [width, height] of [[375, 667], [375, 812], [812, 375], [667, 375], [
       : Math.min(controls.y, panel.x - bodies.x - bodies.width);
     expect(clear).toBeGreaterThanOrEqual(200);
     await page.screenshot({ path: `test-results/size-${width}x${height}.png` });
+  });
+}
+
+for (const [width, height, clear] of [[375, 667, 200], [320, 568, 60]]) {
+  test(`wide letters and slowed time leave room for the planets at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.addStyleTag({ content: ':root { font-family: Verdana, "DejaVu Sans", sans-serif !important; }' });
+    // Too few frames to keep up, so the page also says which speed was asked for.
+    await page.evaluate(() => {
+      const real = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (run) => { setTimeout(() => real(run), 250); return 0; };
+    });
+    await pick(page, 'Mars');
+    await expect(page.locator('#speed-value')).toContainText('asked for', { timeout: 20_000 });
+    const [panel, controls] = await Promise.all(['#panel', '#controls'].map(async (id) => (await page.locator(id).boundingBox())!));
+    expect(controls.y - (panel.y + panel.height)).toBeGreaterThanOrEqual(clear);
+    await page.locator('#more').click();
+    expect((await page.locator('#panel').boundingBox())!.height).toBeGreaterThan(80);
+    await page.locator('#show').click();
+    await expect(page.locator('#spin-note-brief')).toContainText('turning slower');
   });
 }

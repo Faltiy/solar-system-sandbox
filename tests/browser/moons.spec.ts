@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { draws, expect, pick, setSlider, test } from './helpers';
+import { caughtUp, draws, expect, pick, setSlider, test } from './helpers';
 
 const row = (page: Page, name: string) => page.locator('#body-list li.moon button', { hasText: name });
 const label = (page: Page, name: string) => page.locator('.moon-label', { hasText: new RegExp(`^${name}$`) });
@@ -111,6 +111,7 @@ test('a moon can be clicked and changed, and the planet still works', async ({ p
   await explore(page, 'Earth');
   await arrive(page, 'Moon');
   await page.locator('#pause').click();
+  await caughtUp(page);
   const box = (await label(page, 'Moon').boundingBox())!;
   await page.mouse.click(box.x + box.width - 3, box.y + box.height / 2);
   await expect(page.locator('#name')).toHaveText('Moon');
