@@ -1,5 +1,8 @@
 const TURN_COS = Math.cos((3 * Math.PI) / 180);
 
+/** A moment in a trail's life. */
+export type TrailMark = Readonly<{ of: Trail; saved: number; length: number; skipped: number; last: number[]; dir: number[] }>;
+
 /**
  * Recent positions of one body in a fixed amount of memory, laid out so the graphics chip can draw them
  * straight from it. Every point is stored twice, half the buffer apart, so the saved points followed by
@@ -11,6 +14,10 @@ export class Trail {
   private readonly slots: number;
   private next = 0;
   private fresh = 0;
+  /** Points saved since the start, also those cleared or overwritten since. */
+  private saved = 0;
+  /** The highest `saved` has been. Rewinding lowers `saved`, but what was written over stays lost. */
+  private written = 0;
   private skipped = 0;
   private readonly last = [0, 0, 0];
   private readonly dir = [0, 0, 0];
@@ -31,6 +38,25 @@ export class Trail {
     this.dir.fill(0);
   }
 
+  mark(): TrailMark {
+    return { of: this, saved: this.saved, length: this.length, skipped: this.skipped, last: [...this.last], dir: [...this.dir] };
+  }
+
+  /** Go back to how the line was at `mark`, even if it was cleared since, less what has been overwritten. */
+  rewind(mark: TrailMark): void {
+    if (mark.of !== this) return this.clear();
+    const added = this.saved - mark.saved;
+    this.length = Math.max(0, Math.min(mark.length, this.capacity - (this.written - mark.saved)));
+    this.next = (this.next - (added % this.slots) + this.slots) % this.slots;
+    this.saved = mark.saved;
+    this.skipped = mark.skipped;
+    this.fresh = this.capacity; // send everything again
+    for (let k = 0; k < 3; k++) {
+      this.last[k] = mark.last[k];
+      this.dir[k] = mark.dir[k];
+    }
+  }
+
   /** Offer the body's position after a step. It is kept if the path has turned or enough time passed. */
   offer(x: number, y: number, z: number): void {
     const { last, dir } = this;
@@ -47,6 +73,8 @@ export class Trail {
     this.next = (this.next + 1) % this.slots;
     this.length = Math.min(this.length + 1, this.capacity);
     this.fresh++;
+    this.saved++;
+    this.written = Math.max(this.written, this.saved);
     this.skipped = 0;
   }
 

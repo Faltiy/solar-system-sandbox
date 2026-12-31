@@ -1,5 +1,5 @@
 import './style.css';
-import { createSolarSystem } from './data/bodies';
+import { createSolarSystem, type Body } from './data/bodies';
 import { Clock, MAX_DAYS_PER_SECOND, MIN_DAYS_PER_SECOND } from './sim/clock';
 import { Simulation } from './sim/simulation';
 import { KG_PER_SOLAR_MASS, KM_S_PER_AU_YEAR } from './sim/units';
@@ -23,12 +23,13 @@ function start(): void {
     sim, clock, view, display, select, say, sync, reset,
     onRefresh: [], onSelect: [], onReset: [], onEvent: [], onEscape: [() => display.close()],
   };
-  const names = sim.bodies.map((b) => b.name);
+  const names: string[] = [];
   const named = (i: number) => (i === SUN ? 'the Sun' : names[i]);
   const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
   // Selection
-  const rows = sim.bodies.map((b, i) => {
+  const rows: { body: Body; li: HTMLElement; button: HTMLButtonElement; note: HTMLElement }[] = [];
+  const makeRow = (b: Body, i: number) => {
     const button = document.createElement('button');
     const dot = document.createElement('span');
     dot.className = 'dot';
@@ -39,8 +40,22 @@ function start(): void {
     const li = document.createElement('li');
     li.append(button);
     $('body-list').append(li);
-    return { button, note };
-  });
+    return { body: b, li, button, note };
+  };
+  let bodiesVersion = -1;
+  /** Keep the list and the picture in step with the simulation's bodies. */
+  function matchBodies(): void {
+    if (bodiesVersion === sim.bodiesVersion) return;
+    bodiesVersion = sim.bodiesVersion;
+    const gone = view.selected >= sim.count;
+    view.matchBodies();
+    names.splice(0, Infinity, ...sim.bodies.map((b) => b.name));
+    let same = 0;
+    while (same < rows.length && rows[same].body === sim.bodies[same]) same++;
+    for (const r of rows.splice(same)) r.li.remove();
+    for (let i = same; i < sim.count; i++) rows.push(makeRow(sim.bodies[i], i));
+    if (gone) select(-1);
+  }
 
   function select(i: number): void {
     if (i !== view.selected) view.follow(false);
@@ -156,6 +171,7 @@ function start(): void {
   $('reset').addEventListener('click', reset);
 
   function sync(): void {
+    matchBodies();
     view.invalidate();
     showMass();
     showGravity();
@@ -226,7 +242,7 @@ function start(): void {
     setText($('time'), formatTime(sim.time));
     rows.forEach((r, i) => {
       const state = sim.state[i];
-      setText(r.note, state === 'merged' ? `in ${names[sim.mergedInto[i]]}` : state === 'escaped' ? 'escaped' : '');
+      setText(r.note, state === 'merged' ? `in ${names[sim.mergedInto[i]]}` : state === 'active' ? '' : state);
       r.button.disabled = state === 'merged';
     });
     showSpeed();
@@ -234,11 +250,13 @@ function start(): void {
     for (const run of app.onRefresh) run();
   }
 
+  matchBodies();
   for (const install of FEATURES) install(app);
 
   let last = performance.now();
   let lastRefresh = -Infinity;
   function frame(now: number): void {
+    matchBodies();
     clock.tick(Math.max(0, now - last) / 1000, view.recordTrails);
     last = now;
     handleEvents();
