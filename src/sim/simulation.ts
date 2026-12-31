@@ -18,7 +18,7 @@ const FINE = 0.05;
 const XI = 0.1644986515575760;
 const LAMBDA = -0.02094333910398989;
 const CHI = 1.235692651138917;
-const ESCAPE_DISTANCE = 60; // AU, about twice Neptune's distance
+export const ESCAPE_DISTANCE = 60; // AU, about twice Neptune's distance
 const RETURN_DISTANCE = 45; // AU. Well inside the limit above, so nothing flips back and forth across it
 const ESCAPE_CHECK_STEPS = 64;
 
@@ -50,6 +50,8 @@ export class Simulation {
   readonly originVel: Vec3 = [0, 0, 0];
   /** Events since the caller last emptied this list. */
   readonly events: SimEvent[] = [];
+  /** Called after each whole step. They may read the bodies but never change them. */
+  readonly onStep: (() => void)[] = [];
   gravity = 1;
   /** Whole steps completed. */
   steps = 0;
@@ -184,6 +186,7 @@ export class Simulation {
       this.ticks = 0;
       this.steps++;
       if (this.steps % ESCAPE_CHECK_STEPS === 0) this.checkEscapes();
+      for (let k = 0; k < this.onStep.length; k++) this.onStep[k]();
     }
     return size / TICKS_PER_STEP;
   }
