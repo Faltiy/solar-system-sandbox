@@ -16,10 +16,12 @@ function addSlider(app: App, id: string, name: string, min: number, max: number,
   label.htmlFor = id;
   const output = document.createElement('output');
   output.htmlFor.add(id);
+  output.setAttribute('aria-live', 'off'); // the speed changes all the time
   label.append(`${name} `, output);
   head.append(label);
   const input = document.createElement('input');
   Object.assign(input, { id, type: 'range', min: String(min), max: String(max), step: '0.01' });
+  input.setAttribute('aria-label', name);
   box.append(head, input);
   $('mass-note').after(box);
 

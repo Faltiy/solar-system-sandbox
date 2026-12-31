@@ -226,6 +226,7 @@ export function moons(app: App): void {
   }
   function setMass(times: number, fit = true): void {
     if (!open || moon === 0) return;
+    app.history.begin(fit ? null : 'moon mass');
     open.moons.setMass(moon, open.moons.realMass[moon] * times);
     view.invalidate();
     showMass(fit);
@@ -262,8 +263,16 @@ export function moons(app: App): void {
   nearMoons.addEventListener('click', () => open?.view.frame(reach(open.system, open.system.framed)));
   allMoons.addEventListener('click', () => open?.view.frame(reach(open.system, open.system.moons.length)));
   $('clear-trails').addEventListener('click', () => open?.view.clearLines());
-  slider.addEventListener('input', () => setMass(10 ** Number(slider.value), false));
-  slider.addEventListener('change', () => showMass());
+  let held = 0; // the moon whose mass is being dragged
+  slider.addEventListener('pointerdown', () => { held = 0; });
+  slider.addEventListener('input', () => {
+    held ||= moon;
+    if (held === moon) setMass(10 ** Number(slider.value), false); // not whatever it merged into meanwhile
+  });
+  slider.addEventListener('change', () => {
+    held = 0;
+    showMass();
+  });
   realMass.addEventListener('click', () => setMass(1));
   $('close').addEventListener('click', (e) => {
     if (e.detail === 0 && open) lastRow?.focus();

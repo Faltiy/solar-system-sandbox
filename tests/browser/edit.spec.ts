@@ -259,3 +259,23 @@ test('the predicted path follows a drag, stays after letting go, and Escape brin
   await page.mouse.up();
   await expect(note).toHaveText(away);
 });
+
+test('removing a planet by keyboard keeps the focus on its row', async ({ page }) => {
+  await pick(page, 'Mars');
+  await page.locator('#remove').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#body-list button', { hasText: 'Mars' })).toBeFocused();
+});
+
+test('on the smallest phones, the open card leaves room for the sliders', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.locator('#experiments').click();
+  await page.locator('#experiment-list button').first().click();
+  await pick(page, 'Mars');
+  await page.locator('#more').click();
+  await page.screenshot({ path: 'test-results/smallest.png' });
+  for (const id of ['#speed-slider', '#gravity', '#close']) await expect(page.locator(id)).toBeInViewport({ ratio: 0.9 });
+  const card = (await page.locator('#panel').boundingBox())!, controls = (await page.locator('#controls').boundingBox())!;
+  expect(card.y + card.height).toBeLessThanOrEqual(controls.y);
+  expect(card.height).toBeGreaterThan(80);
+});

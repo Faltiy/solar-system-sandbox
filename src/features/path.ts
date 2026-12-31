@@ -71,7 +71,7 @@ export function path({ sim, view, display, onRefresh, onDrag }: App): void {
       copy.settle();
       restart(copy);
     }
-    if (!on || body < 0 || !source.present(body)) {
+    if (!on || view.closeup || body < 0 || !source.present(body)) {
       line?.hide();
       prediction = null;
       return;

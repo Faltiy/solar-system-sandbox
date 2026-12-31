@@ -161,8 +161,18 @@ function start(): void {
     view.invalidate();
     showMass(fit);
   }
-  massSlider.addEventListener('input', () => setMass(10 ** Number(massSlider.value), false));
-  massSlider.addEventListener('change', () => showMass());
+  let massOf = -1; // the body whose mass is being dragged
+  const releaseMass = () => { massOf = -1; };
+  massSlider.addEventListener('pointerdown', releaseMass);
+  massSlider.addEventListener('input', () => {
+    if (massOf < 0) massOf = view.selected;
+    // If the body merged while the slider was held, leave alone the one that took it in.
+    if (massOf === view.selected) setMass(10 ** Number(massSlider.value), false);
+  });
+  massSlider.addEventListener('change', () => {
+    releaseMass();
+    showMass();
+  });
   $('mass-reset').addEventListener('click', () => { if (sim.mass[view.selected] !== sim.bodies[view.selected].mass) setMass(1); });
 
   // Gravity

@@ -74,7 +74,7 @@ canvas:focus-visible { outline-offset: -3px; }
 
 /* Phones held upright */
 @media (max-width: 560px), (max-width: 720px) and (min-height: 621px) {
-  #ui { gap: 8px; padding: 8px; grid-template: 'bodies' auto 'panel' auto '.' 1fr 'messages' auto 'controls' auto / minmax(0, 1fr); }
+  #ui { gap: 8px; padding: 8px; grid-template: 'bodies' auto 'panel' minmax(0, auto) '.' 1fr 'messages' auto 'controls' auto / minmax(0, 1fr); }
   .card { padding: 9px; }
   #bodies { width: auto; }
   #bodies .note { display: none; }

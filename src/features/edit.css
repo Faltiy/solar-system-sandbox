@@ -9,7 +9,7 @@
 #bodies, #panel { max-height: calc(100vh - 256px); overflow-y: auto; overscroll-behavior: contain; }
 #bodies { align-self: start; }
 @media (max-width: 560px), (max-width: 720px) and (min-height: 621px) {
-  #panel { max-height: 45vh; }
+  #panel { max-height: min(45vh, 100%); }
 }
 @media (min-width: 561px) and (max-height: 620px) {
   #bodies, #panel { max-height: 100%; }

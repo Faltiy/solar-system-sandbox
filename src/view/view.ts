@@ -300,7 +300,8 @@ export class View {
       d.onScreen = present && away > 0 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
 
       d.line.visible = this.showTrails && d.trail.length > 0 && sim.state[i] !== 'removed';
-      if (d.line.visible) d.line.refresh(present ? d.mesh.position : null);
+      // Only lines that are really drawn: the parts waiting to be sent are not forgotten until then.
+      if (d.line.visible && this.ecliptic.visible) d.line.refresh(present ? d.mesh.position : null);
     });
     for (const layer of this.layers) layer();
     this.placeLabels();

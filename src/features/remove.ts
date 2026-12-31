@@ -18,13 +18,14 @@ export function remove(app: App): void {
   const button = document.createElement('button');
   button.id = 'remove';
   button.textContent = 'Remove';
-  button.addEventListener('click', () => {
+  button.addEventListener('click', (e) => {
     const i = app.view.selected;
     if (i < 0) return;
     app.history.begin();
     app.sim.removeBody(i);
     app.select(-1);
     app.sync();
+    if (e.detail === 0) document.querySelectorAll<HTMLElement>('#body-list button')[i]?.focus(); // pressed by keyboard
     app.say(`${app.sim.bodies[i].name} was removed. Click its name in the list to put it back.`);
   });
   panelButtons().append(button);

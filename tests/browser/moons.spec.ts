@@ -149,3 +149,17 @@ for (const [width, height] of [[375, 667], [375, 812], [812, 375]]) {
     await page.screenshot({ path: `test-results/moons-${width}x${height}.png` });
   });
 }
+
+test('undo takes back a moon mass, and nothing else', async ({ page }) => {
+  await pick(page, 'Mars');
+  await setSlider(page, '#mass', 1);
+  await explore(page, 'Earth');
+  await row(page, 'Moon').click();
+  await setSlider(page, '#moon-mass', 1);
+  const heavier = await page.locator('#moon-mass').inputValue();
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('#moon-mass')).not.toHaveValue(heavier);
+  await page.locator('#back').click();
+  await pick(page, 'Mars');
+  await expect(page.locator('#mass-multiple')).toHaveText('10× real');
+});

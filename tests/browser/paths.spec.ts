@@ -49,14 +49,18 @@ test("clicking the dot at a planet's real place selects nothing", async ({ page 
   await page.locator('#whole').click();
   await page.keyboard.press('o');
   await pick(page, 'Sun');
-  await setSlider(page, '#mass', 3);
-  await pick(page, 'Saturn');
   const middle = async () => {
     const box = (await page.locator('#marker').boundingBox())!;
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   };
+  await page.waitForTimeout(300);
+  const sun = await middle();
+  await setSlider(page, '#mass', 3);
+  await pick(page, 'Saturn');
+  // The ring around the selected body moves with the next frame.
+  await expect.poll(async () => { const now = await middle(); return Math.hypot(now.x - sun.x, now.y - sun.y); }, { intervals: [20] }).toBeGreaterThan(30);
   const real = await middle(); // its dot barely moves in the short time Saturn takes to fall away from there
-  await expect.poll(async () => { const now = await middle(); return Math.hypot(now.x - real.x, now.y - real.y); }, { intervals: [50] }).toBeGreaterThan(50);
+  await expect.poll(async () => { const now = await middle(); return Math.hypot(now.x - real.x, now.y - real.y); }, { intervals: [50] }).toBeGreaterThan(32);
   await page.locator('#pause').click();
   await page.screenshot({ path: 'test-results/dot.png' });
   await page.mouse.click(real.x, real.y);

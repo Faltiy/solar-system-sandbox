@@ -73,7 +73,7 @@ export function experiments(app: App): void {
     if (clock.daysPerSecond === running.daysPerSecond) clock.daysPerSecond = speedBefore;
     running = null;
     watch.hidden = true;
-    view.frame('inner');
+    if (!view.closeup) view.frame('inner');
   });
 
   app.remember.push(() => {
