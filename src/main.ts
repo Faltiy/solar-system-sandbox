@@ -6,6 +6,8 @@ import { KG_PER_SOLAR_MASS, KM_S_PER_AU_YEAR } from './sim/units';
 import type { App } from './app';
 import { experiments, links } from './features/setups';
 import { looks } from './features/looks';
+import { ghosts } from './features/ghosts';
+import { path } from './features/path';
 import { Display } from './ui/display';
 import { $, setText } from './ui/dom';
 import { formatKg, formatMultiple, formatTime, massNote, massSliderMax, speedParts } from './ui/format';
@@ -16,6 +18,8 @@ const FEATURES: ((app: App) => void)[] = [
   experiments,
   links,
   looks,
+  path,
+  ghosts,
 ];
 
 const SUN = 0;
@@ -104,6 +108,7 @@ function start(): void {
   const gravitySlider = $<HTMLInputElement>('gravity');
   function setGravity(multiple: number): void {
     sim.setGravity(multiple);
+    view.invalidate();
     showGravity();
   }
   function showGravity(): void {

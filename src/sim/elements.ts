@@ -49,3 +49,14 @@ export function elementsToState(el: OrbitalElements, mass: number): { position: 
     velocity: toEcliptic(-a * Math.sin(E) * rate, b * Math.cos(E) * rate),
   };
 }
+
+/** Write the point at eccentric anomaly `E` (radians) on an orbit to `out`, starting at index `at`. */
+export function orbitPoint(el: OrbitalElements, E: number, out: Float32Array | Float64Array, at: number): void {
+  const I = el.inclination * RAD, node = el.nodeLongitude * RAD, w = (el.perihelionLongitude - el.nodeLongitude) * RAD;
+  const x = el.a * (Math.cos(E) - el.e), y = el.a * Math.sqrt(1 - el.e * el.e) * Math.sin(E);
+  // Turn by the argument of perihelion, tilt by the inclination, then turn by the node.
+  const along = Math.cos(w) * x - Math.sin(w) * y, across = Math.sin(w) * x + Math.cos(w) * y;
+  out[at] = Math.cos(node) * along - Math.sin(node) * Math.cos(I) * across;
+  out[at + 1] = Math.sin(node) * along + Math.cos(node) * Math.cos(I) * across;
+  out[at + 2] = Math.sin(I) * across;
+}

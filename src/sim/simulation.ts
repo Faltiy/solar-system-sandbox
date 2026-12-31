@@ -53,6 +53,8 @@ export class Simulation {
   /** Events since the caller last emptied this list. */
   readonly events: SimEvent[] = [];
   gravity = 1;
+  /** Goes up whenever the simulation is changed from outside, so what was worked out before is out of date. */
+  changes = 0;
   /** Whole steps completed. */
   steps = 0;
   /** Progress through the current step, in units of STEP / TICKS_PER_STEP. */
@@ -301,6 +303,7 @@ export class Simulation {
   }
 
   private settingsChanged(): void {
+    this.changes++;
     this.fine = false;
     this.steerOrigin();
     this.computeForces();
