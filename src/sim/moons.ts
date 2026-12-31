@@ -159,6 +159,7 @@ export class MoonSimulation {
     const { sun } = this;
     let from = 0; // whatever took the Sun in stands in for it
     while (sim.state[from] === 'merged') from = sim.mergedInto[from];
+    if (!sim.present(from)) from = planet; // taken away, so nothing pulls from there
     sun.mass = from === planet ? 0 : sim.mass[from];
     sun.time = sim.time + ahead;
     for (let k = 0; k < 3; k++) {

@@ -150,7 +150,7 @@ export class Asteroids {
     const { path, bodyPos, bodyVel } = this;
     let n = 0;
     for (let j = 0; j < state.length; j++) {
-      if (state[j] === 'merged') continue;
+      if (!sim.present(j)) continue;
       const a = 3 * j;
       const gm = G * sim.gravity * mass[j];
       this.bx[n] = pos[a];

@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { Simulation } from '../sim/simulation';
-import { Trail } from '../sim/trail';
+import type { Body } from '../data/bodies';
+import { isPresent, type Simulation } from '../sim/simulation';
+import { Trail, type TrailMark } from '../sim/trail';
 import { TrailLine } from './trails';
 
+const LABEL_HEIGHT = 18; // pixels, a little more than one line of a name
 const TRAIL_POINTS = 1500;
 const INNER_RADIUS = 1.75; // AU, just outside Mars
 const WHOLE_RADIUS = 31; // AU, just outside Neptune
@@ -11,9 +13,11 @@ const TOUCH_RADIUS = 22; // pixels, the smallest click area around a body
 const DRAG_LIMIT = 6; // pixels a click may wander before it counts as a drag
 const CLOSEST = 0.02; // AU from the camera to what it looks at
 const ROOM = 2.6; // drawn radii to stay away from a large body: outside Saturn's rings, with its edge in view
+const SMALL_ROOM = 7; // the same for a small body, which may fill a third of the picture
 const KEY_TURN = 0.08; // radians per key press
 
 interface Drawn {
+  body: Body;
   mesh: THREE.Mesh;
   /** Smallest size on screen, in pixels. */
   pixels: number;
@@ -49,7 +53,8 @@ export interface Closeup {
 export class View {
   selected = -1;
   following = false;
-  onPick: (body: number) => void = () => {};
+  /** Told which body was clicked, or -1, and where. Returns true if it used the click for something else. */
+  onPick: (body: number, x: number, y: number) => boolean | void = () => {};
 
   /** Holds what is laid out in ecliptic coordinates, relative to the drifting center. */
   readonly ecliptic = new THREE.Group();
@@ -75,9 +80,11 @@ export class View {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(45, 1, 0.001, 1e7);
   readonly controls: OrbitControls;
-  readonly drawn: Drawn[];
+  readonly drawn: Drawn[] = [];
+  private readonly draw: (body: Body, i: number) => Drawn;
+  private bodiesVersion = -1;
   private readonly light = new THREE.PointLight('#fff4dd', 3, 0, 0);
-  private readonly followed = new THREE.Vector3();
+  readonly followed = new THREE.Vector3();
   private readonly v = new THREE.Vector3();
   showTrails = true;
 
@@ -88,7 +95,7 @@ export class View {
     this.scene.add(this.ecliptic, this.sky, this.light, new THREE.AmbientLight('#ffffff', 0.55));
 
     const sphere = new THREE.SphereGeometry(1, 72, 48);
-    this.drawn = sim.bodies.map((b, i) => {
+    this.draw = (b, i) => {
       const material = i === 0
         ? new THREE.MeshBasicMaterial({ color: b.color })
         : new THREE.MeshLambertMaterial({ color: b.color });
@@ -105,12 +112,13 @@ export class View {
       this.scene.add(mesh);
       this.ecliptic.add(line);
       return {
-        mesh, line, trail, label, labelWidth: label.offsetWidth,
+        body: b, mesh, line, trail, label, labelWidth: label.offsetWidth,
         pixels: i === 0 ? 7 : 2.2 + 1.4 * Math.log10(b.radius * 1e6),
         size: b.radius * (i === 0 ? 10 : 300),
         labelX: 0, labelY: 0, labelShown: false, x: 0, y: 0, radius: 0, onScreen: false,
       };
-    });
+    };
+    this.matchBodies();
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
@@ -129,6 +137,29 @@ export class View {
   /** Ask for a new picture even if time stands still. */
   invalidate(): void {
     this.stale = true;
+  }
+
+  /** Draw the bodies the simulation has now, after some were added or taken off the end of its list. */
+  matchBodies(): void {
+    const { drawn, sim } = this;
+    if (this.bodiesVersion === sim.bodiesVersion) return;
+    this.bodiesVersion = sim.bodiesVersion;
+    let same = 0;
+    while (same < drawn.length && drawn[same].body === sim.bodies[same]) same++;
+    for (const d of drawn.splice(same)) {
+      d.mesh.removeFromParent();
+      (d.mesh.material as THREE.Material).dispose();
+      d.line.removeFromParent();
+      d.line.geometry.dispose();
+      d.line.material.dispose();
+      d.label.remove();
+    }
+    for (let i = same; i < sim.count; i++) drawn.push(this.draw(sim.bodies[i], i));
+    if (this.selected >= sim.count) {
+      this.selected = -1;
+      this.following = false;
+    }
+    this.invalidate();
   }
 
   private readonly moveByKey = (e: KeyboardEvent): void => {
@@ -159,6 +190,12 @@ export class View {
     this.controls.update();
   }
 
+  /** Follow the selected body from where the camera is, without centering on it. */
+  track(): void {
+    this.following = this.selected >= 0;
+    if (this.following) this.place(this.selected, 0, this.followed);
+  }
+
   /** Center the camera on the selected body and keep it there. */
   follow(on: boolean): void {
     this.following = on && this.selected >= 0;
@@ -172,7 +209,7 @@ export class View {
   recordTrails = (): void => {
     const { pos, origin: o, state } = this.sim;
     for (let i = 0; i < this.drawn.length; i++) {
-      if (state[i] !== 'merged') this.drawn[i].trail.offer(pos[3 * i] - o[0], pos[3 * i + 1] - o[1], pos[3 * i + 2] - o[2]);
+      if (isPresent(state[i])) this.drawn[i].trail.offer(pos[3 * i] - o[0], pos[3 * i + 1] - o[1], pos[3 * i + 2] - o[2]);
     }
   };
 
@@ -196,9 +233,21 @@ export class View {
     this.invalidate();
   }
 
-  /** A body's drawn radius in AU when it is not enlarged to stay visible. It grows with every merge. */
+  /** Remember how far every line goes now, for `rewindTrails`. */
+  markTrails(): TrailMark[] {
+    return this.drawn.map((d) => d.trail.mark());
+  }
+
+  /** Take back everything that happened to the lines since `marks` was made. */
+  rewindTrails(marks: readonly TrailMark[]): void {
+    this.matchBodies();
+    this.drawn.forEach((d, i) => (marks[i] ? d.trail.rewind(marks[i]) : d.trail.clear()));
+    this.invalidate();
+  }
+
+  /** A body's drawn radius in AU when it is not enlarged to stay visible. It grows with every merge, and with its size. */
   drawnRadius(i: number): number {
-    const size = this.drawn[i].size * Math.max(1, this.sim.radius[i] / this.sim.bodies[i].radius);
+    const size = (this.drawn[i].size * this.sim.radius[i]) / this.sim.bodies[i].radius;
     return this.closeup ? size * (this.sim.radius[i] / size) ** this.closeup.depth : size;
   }
 
@@ -207,9 +256,10 @@ export class View {
    * last completed substep, and `running` is whether time is passing.
    */
   render(ahead: number, running: boolean): void {
+    this.matchBodies();
     if (devicePixelRatio !== this.pixelRatio) this.resize();
     const near = this.drawnRadius(this.closeup?.planet ?? (this.following ? this.selected : 0));
-    this.controls.minDistance = this.closeup ? near * ROOM : Math.max(CLOSEST, near * ROOM);
+    this.controls.minDistance = this.closeup || near * ROOM > CLOSEST ? near * ROOM : Math.min(CLOSEST, near * SMALL_ROOM);
     // Moving the camera marks the picture as stale, also while it glides to a stop.
     this.controls.update();
     if (this.closeup?.moved()) this.stale = true;
@@ -217,7 +267,7 @@ export class View {
     this.stale = false;
     const { sim, camera, controls, drawn } = this;
     drawn.forEach((d, i) => {
-      if (sim.state[i] !== 'merged') this.place(i, ahead, d.mesh.position);
+      if (sim.present(i)) this.place(i, ahead, d.mesh.position);
     });
     if (this.closeup) {
       this.closeup.move(drawn[this.closeup.planet].mesh.position, ahead);
@@ -230,7 +280,7 @@ export class View {
     }
     camera.updateMatrixWorld();
     this.light.position.copy(drawn[0].mesh.position);
-    this.light.visible = sim.state[0] !== 'merged';
+    this.light.visible = sim.present(0);
 
     const { width, height } = this;
     const depth = this.closeup?.depth ?? 0;
@@ -238,7 +288,7 @@ export class View {
     const perPixel = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / height;
     drawn.forEach((d, i) => {
       const near = i === this.closeup?.planet || i === 0;
-      const present = sim.state[i] !== 'merged' && (near || depth < 1);
+      const present = sim.present(i) && (near || depth < 1);
       d.mesh.visible = present;
       const away = -this.v.copy(d.mesh.position).applyMatrix4(camera.matrixWorldInverse).z;
       const scale = Math.max(this.drawnRadius(i), (d.pixels * (1 - depth) + (near ? depth : 0)) * perPixel * away);
@@ -249,7 +299,7 @@ export class View {
       d.radius = scale / (perPixel * Math.max(away, 1e-9));
       d.onScreen = present && away > 0 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
 
-      d.line.visible = this.showTrails && d.trail.length > 0;
+      d.line.visible = this.showTrails && d.trail.length > 0 && sim.state[i] !== 'removed';
       if (d.line.visible) d.line.refresh(present ? d.mesh.position : null);
     });
     for (const layer of this.layers) layer();
@@ -276,7 +326,7 @@ export class View {
       const d = drawn[i];
       const x = d.x + d.radius + 5, y = d.y - 9;
       const show = this.showNames && d.onScreen
-        && !taken.some((t) => x < t.x + t.w && t.x < x + d.labelWidth && Math.abs(y - t.y) < 15);
+        && !taken.some((t) => x < t.x + t.w && t.x < x + d.labelWidth && Math.abs(y - t.y) < LABEL_HEIGHT);
       if (show !== d.labelShown) d.label.style.visibility = show ? 'visible' : 'hidden';
       d.labelShown = show;
       d.label.classList.toggle('selected', i === selected);
@@ -343,8 +393,7 @@ export class View {
       if (start && this.closeup) this.closeup.pick(x, y, true);
       else if (start) {
         const body = this.bodyAt(x, y);
-        this.onPick(body);
-        if (body < 0) this.behind.some((look) => look(x, y, true));
+        if (!this.onPick(body, x, y) && body < 0) this.behind.some((look) => look(x, y, true));
       }
       start = null;
     });

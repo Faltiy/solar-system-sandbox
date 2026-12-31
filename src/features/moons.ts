@@ -71,7 +71,7 @@ export function moons(app: App): void {
 
   const scaleNote = $('scale-text'), scaleText = scaleNote.textContent!;
   const list = $('bodies'), listLabel = list.getAttribute('aria-label')!;
-  const systemOf = (i: number) => (i > 0 && sim.state[i] !== 'merged' ? MOON_SYSTEMS.find((s) => s.planet === sim.bodies[i].name) : undefined);
+  const systemOf = (i: number) => (i > 0 && sim.present(i) ? MOON_SYSTEMS.find((s) => s.planet === sim.bodies[i].name) : undefined);
   const nameOf = (o: Open, i: number) => (i === 0 ? o.system.planet : o.system.moons[i - 1].name);
   const named = (o: Open, i: number) => (nameOf(o, i) === 'Moon' ? 'the Moon' : nameOf(o, i));
 
@@ -165,7 +165,7 @@ export function moons(app: App): void {
     setText(scaleNote, scaleText);
     clock.limits = o.limits;
     clock.daysPerSecond = o.speed;
-    if (sim.state[o.planet] === 'merged') {
+    if (!sim.present(o.planet)) {
       finish(o);
     } else {
       app.select(o.planet);
@@ -290,9 +290,11 @@ export function moons(app: App): void {
     restart(open, sim.time);
     showMass();
   });
-  app.onEvent.push(() => {
-    if (open && sim.state[open.planet] === 'merged') leave(false);
-  });
+  const leaveIfGone = () => {
+    if (open && !sim.present(open.planet)) leave(false);
+  };
+  app.onEvent.push(leaveIfGone);
+  app.onRestore.push(leaveIfGone);
   app.onEscape.push(() => {
     if (!open) return false;
     leave(ui.contains(document.activeElement));

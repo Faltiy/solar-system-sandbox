@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { createSolarSystem } from '../src/data/bodies';
 import { setupFromHash, setupToHash } from '../src/sim/link';
 import { applySetup, readSetup, type Setup } from '../src/sim/setup';
@@ -85,6 +85,60 @@ test('damaged and made-up links are refused without an error', () => {
     `#g=${'1'.repeat(5000)}`, '#\u0000\ud800', '#g=2&jupiter=<b>',
   ];
   for (const hash of bad) expect(setupFromHash(hash), hash.slice(0, 40)).toEqual({ problem: 'damaged' });
-  expect(setupFromHash('#v=2&removed=earth&jupiter.speed=1,2,3')).toEqual({ problem: 'newer' });
-  expect(setupFromHash('#removed=earth&v=2')).toEqual({ problem: 'newer' });
+  expect(setupFromHash('#v=3&removed=earth&jupiter.speed=1,2,3')).toEqual({ problem: 'newer' });
+  expect(setupFromHash('#removed=earth&v=3')).toEqual({ problem: 'newer' });
+});
+
+describe('links with more than masses', () => {
+  const change = (sim: Simulation) => {
+    sim.removeBody(4);
+    sim.setVelocity(3, [1, 5, 0.25]);
+    sim.setPosition(5, [-5.5, 1, 0]);
+    sim.setRadius(6, sim.radius[6] * 3);
+  };
+
+  test('bring back speeds, sizes, places and removed planets', () => {
+    const sim = new Simulation(createSolarSystem()), copy = new Simulation(createSolarSystem());
+    change(sim);
+    const result = setupFromHash(setupToHash(readSetup(sim)));
+    expect('setup' in result && applySetup(copy, result.setup)).toBe(true);
+    expect(copy.present(4)).toBe(false);
+    expect(copy.radius[6]).toBeCloseTo(sim.radius[6], 12);
+    for (let k = 0; k < sim.pos.length; k++) {
+      expect(copy.pos[k]).toBeCloseTo(sim.pos[k], 6);
+      expect(copy.vel[k]).toBeCloseTo(sim.vel[k], 6);
+    }
+  });
+
+  test('stay under 2,000 characters with every planet changed', () => {
+    const sim = new Simulation(createSolarSystem());
+    for (let i = 1; i < sim.bodies.length; i++) {
+      const at = (a: Float64Array) => [0, 1, 2].map((k) => a[3 * i + k] * -1.0123456789) as [number, number, number];
+      sim.setMass(i, sim.mass[i] * 1.23456789012);
+      sim.setRadius(i, sim.radius[i] * 1.23456789012);
+      sim.setVelocity(i, at(sim.vel));
+      sim.setPosition(i, at(sim.pos));
+    }
+    expect(setupToHash(readSetup(sim)).length).toBeLessThan(1900); // leaves room for the address
+  });
+
+  test('keep the start, and know when something was changed later', () => {
+    const sim = new Simulation(createSolarSystem());
+    change(sim);
+    const before = readSetup(sim);
+    sim.run(100);
+    expect(sim.late).toBe(false);
+    sim.setVelocity(1, [1, 1, 0]);
+    expect(sim.late).toBe(true);
+    expect(readSetup(sim)).toEqual(before);
+    sim.reset();
+    expect(sim.late).toBe(false);
+  });
+
+  test('refuse anything else', () => {
+    for (const bad of ['v=1&earth.size=2', 'v=2&earth.size=1e9', 'v=2&earth.place=1,2', 'v=2&earth.place=1,2,x', 'v=2&earth.color=1',
+      'v=2&removed=vulcan', 'v=2&removed=earth,earth', 'v=2&earth.velocity=--1,0,0', 'v=2&earth.size.x=1']) {
+      expect(setupFromHash(`#${bad}`), bad).toEqual({ problem: 'damaged' });
+    }
+  });
 });

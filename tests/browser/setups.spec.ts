@@ -68,7 +68,7 @@ test('a copied link opens the same setup in another browser', async ({ page, con
   await setSlider(page, '#mass', 2.37);
   await setSlider(page, '#gravity', 0.65);
   await page.locator('#copy-link').click();
-  await expect(page.locator('#messages')).toContainText('starting again from 1 January 2000');
+  await expect(page.locator('#messages')).toContainText('It starts again from 1 January 2000');
   const link = await page.evaluate(() => navigator.clipboard.readText());
   expect(link).toMatch(/\/solar-system-sandbox\/#v=1&g=0\.65&jupiter=234\.42\d*$/);
 
@@ -105,7 +105,7 @@ test('damaged links load the real solar system and say so', async ({ page }) => 
     await expect(page.locator('#gravity-value')).toHaveText('1.00×');
     await expect(page.locator('#ui img')).toHaveCount(0);
   }
-  await visit(page, '#v=2&removed=earth');
+  await visit(page, '#v=3&removed=earth');
   await expect(page.locator('#messages')).toContainText('newer version');
 });
 

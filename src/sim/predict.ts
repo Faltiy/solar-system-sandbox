@@ -10,11 +10,7 @@ const STRIDE = 6; // numbers per point: x, y, z, whole steps, angle turned, leng
 /** A separate simulation in exactly the same state. Running it does nothing to the original. */
 export function copySimulation(sim: Simulation): Simulation {
   const copy = new Simulation(sim.bodies);
-  // Every field, private ones included, so the copy takes the same substeps as the original will.
-  for (const [key, value] of Object.entries(sim)) {
-    const own = Array.isArray(value) || ArrayBuffer.isView(value) ? (value as Float64Array).slice() : value;
-    (copy as unknown as Record<string, unknown>)[key] = own;
-  }
+  copy.load(sim.save());
   copy.events.length = 0;
   return copy;
 }

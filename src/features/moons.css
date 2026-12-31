@@ -1,4 +1,4 @@
-.moon-part, #ui:not(.closeup) .closeup-only, #ui.closeup :is(#explore, #inner, #whole, #path-note, label:has(> #follow)) { display: none; }
+.moon-part, #ui:not(.closeup) .closeup-only, #ui.closeup :is(#explore, #add-planet, #move, #remove, #inner, #whole, #path-note, label:has(> #follow)) { display: none; }
 #ui.closeup #body-list li:not(.moon) { display: none; }
 /* The details card shows either the planet's own controls or a moon's. */
 #panel.moon > :not(header, .moon-part, #moon-note) { display: none; }

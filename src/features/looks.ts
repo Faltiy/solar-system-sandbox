@@ -67,7 +67,7 @@ export function looks(app: App): void {
     const days = (time - lastTime) * DAYS_PER_YEAR, seconds = Math.min(0.1, (now - last) / 1000); // no leap after a pause
     lastTime = time;
     last = now;
-    const lit = sim.state[SUN] !== 'merged';
+    const lit = sim.present(SUN);
     const { drawn } = view;
     while (all.length > drawn.length) undress(all.pop()!);
     for (let i = 0; i < drawn.length; i++) {
@@ -104,7 +104,7 @@ export function looks(app: App): void {
     let slowed = false;
     for (let i = 0; i < all.length && !slowed; i++) {
       const { spin } = all[i];
-      slowed = spin !== undefined && sim.state[i] !== 'merged' && isSlowed(spin, speed);
+      slowed = spin !== undefined && sim.present(i) && isSlowed(spin, speed);
     }
     setText(note, slowed ? ' Planets that would turn more than once a second are shown turning slower.' : '');
     const spin = all[view.selected]?.spin;

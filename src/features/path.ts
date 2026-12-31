@@ -1,6 +1,6 @@
 import './path.css';
 import type { App } from '../app';
-import { Prediction } from '../sim/predict';
+import { copySimulation, Prediction } from '../sim/predict';
 import type { Simulation } from '../sim/simulation';
 import { DAYS_PER_YEAR } from '../sim/units';
 import { $, setText } from '../ui/dom';
@@ -19,7 +19,7 @@ let restart: (from?: Simulation) => void = () => {};
 export const refreshPath = (from?: Simulation): void => restart(from);
 
 /** Shows where the selected body is heading, one orbit ahead. */
-export function path({ sim, view, display, onRefresh }: App): void {
+export function path({ sim, view, display, onRefresh, onDrag }: App): void {
   let on = false;
   let source = sim;
   let changes = -1;
@@ -51,10 +51,25 @@ export function path({ sim, view, display, onRefresh }: App): void {
     view.invalidate();
   };
 
+  // While dragging, start over from where the body is now, at most once per frame. Short paths are finished in
+  // that frame, and long ones fill in as soon as the pointer rests.
+  let dragged = false;
+  onDrag.push((drag) => {
+    dragged = drag !== null;
+    if (dragged) view.invalidate();
+    else restart(sim);
+  });
+
   // Runs with each drawn frame, after time has moved on. Asks for another frame until the path is finished.
   view.layers.push(() => {
     const body = view.selected;
-    if (!on || body < 0 || source.state[body] === 'merged') {
+    if (dragged && on) {
+      dragged = false;
+      const copy = copySimulation(sim);
+      copy.settle();
+      restart(copy);
+    }
+    if (!on || body < 0 || !source.present(body)) {
       line?.hide();
       prediction = null;
       return;

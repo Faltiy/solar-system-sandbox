@@ -21,26 +21,73 @@ const CHI = 1.235692651138917;
 export const ESCAPE_DISTANCE = 60; // AU, about twice Neptune's distance
 const RETURN_DISTANCE = 45; // AU. Well inside the limit above, so nothing flips back and forth across it
 const ESCAPE_CHECK_STEPS = 64;
+/** The most bodies there can be, counting merged and removed ones. */
+export const MAX_BODIES = 24;
 
-export type BodyState = 'active' | 'escaped' | 'merged';
+export type BodyState = 'active' | 'escaped' | 'merged' | 'removed';
 export type SimEvent =
   | { type: 'merge'; survivor: number; absorbed: number }
   | { type: 'escape'; body: number }
   | { type: 'return'; body: number };
+
+/** How a removed body was moving, and what it was going around, for putting it back. */
+interface Removed {
+  readonly state: 'active' | 'escaped';
+  readonly velocity: Vec3;
+  readonly center: number;
+  readonly centerPosition: Vec3;
+  readonly centerVelocity: Vec3;
+}
+
+const NUMBERS = ['pos', 'vel', 'acc', 'mass', 'radius', 'tide', 'alive', 'invR2'] as const;
+const SETTINGS = ['gravity', 'steps', 'ticks', 'live', 'orbitRate2', 'next', 'fine', 'contact', 'tideKnown', 'late'] as const;
+
+/** Everything a simulation holds at one moment. Made by `save`, and never changed afterwards. */
+export interface SavedState {
+  readonly bodies: readonly Body[];
+  readonly state: readonly BodyState[];
+  readonly mergedInto: readonly number[];
+  readonly chosenMass: readonly number[];
+  readonly chosenRadius: readonly number[];
+  readonly startPos: readonly number[];
+  readonly startVel: readonly number[];
+  readonly removed: readonly (Removed | null)[];
+  readonly origin: Vec3;
+  readonly originVel: Vec3;
+  readonly events: readonly SimEvent[];
+  readonly numbers: readonly (Float64Array | Int32Array)[];
+  readonly settings: readonly (number | boolean)[];
+}
+
+/** Whether a body in this state is there at all, pulling and being pulled. */
+export const isPresent = (state: BodyState): boolean => state === 'active' || state === 'escaped';
 
 /**
  * Every body pulls on every other body. Velocity Verlet with a fixed step, or a fourth-order method in
  * halves, quarters and so on while two bodies are close. Nothing here depends on frame rate or drawing.
  */
 export class Simulation {
-  readonly count: number;
-  readonly pos: Float64Array;
-  readonly vel: Float64Array;
-  readonly acc: Float64Array;
-  readonly mass: Float64Array;
-  readonly radius: Float64Array;
+  /** Every body, also merged and removed ones. The list grows with `addBody`, and only at its end. */
+  readonly bodies: Body[] = [];
+  /** Goes up whenever `bodies` changes. */
+  bodiesVersion = 0;
+  // These have exactly one entry per body, or three. They are windows onto memory for MAX_BODIES, so
+  // adding a body copies nothing, while the loops below never run over unused entries.
+  count = 0;
+  pos!: Float64Array;
+  vel!: Float64Array;
+  acc!: Float64Array;
+  mass!: Float64Array;
+  radius!: Float64Array;
   /** The mass last chosen for each body, which merging leaves alone. */
   readonly chosenMass: number[] = [];
+  /** The size each body was given, in AU, before any merging. */
+  readonly chosenRadius: number[] = [];
+  /** Places and velocities at the very start, with the changes made before time first moved on. */
+  readonly startPos: number[] = [];
+  readonly startVel: number[] = [];
+  /** Whether a speed or place was changed after time had moved on, which can't be repeated from the start. */
+  late = false;
   readonly state: BodyState[] = [];
   /** For a merged body, the index of the body that absorbed it. Otherwise -1. */
   readonly mergedInto: number[] = [];
@@ -61,11 +108,11 @@ export class Simulation {
   steps = 0;
   /** Progress through the current step, in units of STEP / TICKS_PER_STEP. */
   private ticks = 0;
-  /** Bodies that have not merged, in order: the first `live` entries. */
-  private readonly alive: Int32Array;
+  /** Bodies that are present, in order: the first `live` entries. */
+  private alive!: Int32Array;
   private live = 0;
   /** Inverse squared distance for each pair of live bodies, in loop order, saved by the force calculation. */
-  private readonly invR2: Float64Array;
+  private invR2!: Float64Array;
   /** The fastest squared orbit rate of any pair, saved by the force calculation. */
   private orbitRate2 = 0;
   /** Size of the next substep in ticks, or 0 when it has to be worked out again. */
@@ -77,20 +124,53 @@ export class Simulation {
   private fine = false;
   private contact = false;
   /** Correction to the acceleration used by whole steps, and whether it matches the current positions. */
-  private readonly tide: Float64Array;
+  private tide!: Float64Array;
   private tideKnown = false;
 
-  constructor(readonly bodies: readonly Body[]) {
-    const n = (this.count = bodies.length);
-    this.pos = new Float64Array(3 * n);
-    this.vel = new Float64Array(3 * n);
-    this.acc = new Float64Array(3 * n);
-    this.mass = new Float64Array(n);
-    this.radius = new Float64Array(n);
-    this.tide = new Float64Array(3 * n);
-    this.alive = new Int32Array(n);
-    this.invR2 = new Float64Array((n * (n - 1)) / 2);
+  /** For a removed body, what is needed to put it back. */
+  private readonly removed: (Removed | null)[] = [];
+  private readonly initial: readonly Body[];
+  private readonly memory = new Float64Array(14 * MAX_BODIES + (MAX_BODIES * (MAX_BODIES - 1)) / 2);
+  private readonly order = new Int32Array(MAX_BODIES);
+
+  constructor(bodies: readonly Body[]) {
+    if (bodies.length > MAX_BODIES) throw new RangeError(`At most ${MAX_BODIES} bodies`);
+    this.initial = [...bodies];
     this.reset();
+  }
+
+  private setBodies(bodies: readonly Body[]): void {
+    const n = (this.count = bodies.length);
+    this.bodies.splice(0, Infinity, ...bodies);
+    this.bodiesVersion++;
+    let from = 0;
+    const window = (size: number, used: number) => this.memory.subarray(from, (from += size) - size + used);
+    this.pos = window(3 * MAX_BODIES, 3 * n);
+    this.vel = window(3 * MAX_BODIES, 3 * n);
+    this.acc = window(3 * MAX_BODIES, 3 * n);
+    this.tide = window(3 * MAX_BODIES, 3 * n);
+    this.mass = window(MAX_BODIES, n);
+    this.radius = window(MAX_BODIES, n);
+    this.invR2 = window((MAX_BODIES * (MAX_BODIES - 1)) / 2, (n * (n - 1)) / 2);
+    this.alive = this.order.subarray(0, n);
+    this.state.length = this.mergedInto.length = this.chosenMass.length = this.chosenRadius.length = this.removed.length = n;
+    this.startPos.length = this.startVel.length = 3 * n;
+  }
+
+  /** Put body `i` where its data says. */
+  private start(i: number): void {
+    const b = this.bodies[i];
+    this.pos.set(b.position, 3 * i);
+    this.vel.set(b.velocity, 3 * i);
+    this.mass[i] = this.chosenMass[i] = b.mass;
+    this.radius[i] = this.chosenRadius[i] = b.radius;
+    for (let k = 0; k < 3; k++) {
+      this.startPos[3 * i + k] = b.position[k];
+      this.startVel[3 * i + k] = b.velocity[k];
+    }
+    this.state[i] = 'active';
+    this.mergedInto[i] = -1;
+    this.removed[i] = null;
   }
 
   /** Elapsed simulated time in years. */
@@ -103,28 +183,142 @@ export class Simulation {
   }
 
   reset(): void {
-    this.bodies.forEach((b, i) => {
-      this.pos.set(b.position, 3 * i);
-      this.vel.set(b.velocity, 3 * i);
-      this.mass[i] = this.chosenMass[i] = b.mass;
-      this.radius[i] = b.radius;
-      this.state[i] = 'active';
-      this.mergedInto[i] = -1;
-      this.alive[i] = i;
-    });
-    this.live = this.count;
+    this.setBodies(this.initial);
+    for (let i = 0; i < this.count; i++) this.start(i);
+    this.listAlive();
     this.gravity = 1;
     this.steps = 0;
     this.ticks = 0;
+    this.late = false;
     this.origin.fill(0);
     this.events.length = 0;
     this.settingsChanged();
   }
 
   setMass(i: number, mass: number): void {
-    if (this.state[i] === 'merged' || !(mass > 0 && mass < Infinity)) return;
+    if (!this.present(i) || !(mass > 0 && mass < Infinity)) return;
     this.mass[i] = this.chosenMass[i] = mass;
     this.settingsChanged();
+  }
+
+  /** Change how a body moves, in AU per year, and nothing else about it. */
+  setVelocity(i: number, velocity: Readonly<Vec3>): void {
+    if (!this.present(i) || !velocity.every(Number.isFinite)) return;
+    this.vel.set(velocity, 3 * i);
+    this.late ||= this.time > 0;
+    this.settingsChanged();
+  }
+
+  /** Change a body's size, in AU. It merges at once with anything it now touches. */
+  setRadius(i: number, radius: number): void {
+    if (!this.present(i) || !(radius > 0 && radius < Infinity)) return;
+    this.radius[i] = this.chosenRadius[i] = radius;
+    this.settle();
+  }
+
+  /** Move a body, keeping its velocity. It merges at once with anything it now touches. */
+  setPosition(i: number, position: Readonly<Vec3>): void {
+    this.hold(i, position);
+    this.settle();
+  }
+
+  /**
+   * Move a body that is still being dragged, so that it can pass over others without hitting them.
+   * Forces are out of date until `settle` is called, which must happen before time goes on.
+   */
+  hold(i: number, position: Readonly<Vec3>): void {
+    if (!this.present(i) || !position.every(Number.isFinite)) return;
+    this.pos.set(position, 3 * i);
+    this.late ||= this.time > 0;
+  }
+
+  /** Work out the forces again, and merge whatever touches. */
+  settle(): void {
+    this.settingsChanged();
+    while (this.contact) this.mergeTouching();
+  }
+
+  /** Add a body, with its position and velocity as they are now. Returns its index, or -1 if it can't be added. */
+  addBody(body: Body): number {
+    const i = this.count;
+    const numbers = [...body.position, ...body.velocity, body.mass, body.radius];
+    if (i >= MAX_BODIES || !numbers.every(Number.isFinite) || !(body.mass > 0 && body.radius > 0)) return -1;
+    this.setBodies([...this.bodies, body]);
+    this.start(i);
+    this.listAlive();
+    this.settle();
+    return i;
+  }
+
+  /** Take a body out, so it no longer pulls or moves. */
+  removeBody(i: number): void {
+    const state = this.state[i];
+    if (state !== 'active' && state !== 'escaped') return;
+    const c = this.heaviest(), at = (a: Float64Array, k: number): Vec3 => [a[3 * k], a[3 * k + 1], a[3 * k + 2]];
+    const center = c < 0 ? i : c;
+    this.removed[i] = {
+      state, velocity: at(this.vel, i), center, centerPosition: at(this.pos, center), centerVelocity: at(this.vel, center),
+    };
+    this.state[i] = 'removed';
+    this.vel.fill(0, 3 * i, 3 * i + 3);
+    this.listAlive();
+    // Something has to stay for the others to escape from.
+    if (this.heaviest() < 0 && this.live > 0) {
+      let most = this.alive[0];
+      for (const k of this.alive.subarray(0, this.live)) if (this.mass[k] > this.mass[most]) most = k;
+      this.state[most] = 'active';
+    }
+    this.settingsChanged();
+  }
+
+  /**
+   * Put a removed body back as it was. If what it went around is still here but has moved on since, the
+   * body goes back to the same place beside it.
+   */
+  putBack(i: number): void {
+    const was = this.removed[i];
+    if (!was) return;
+    this.state[i] = was.state;
+    this.removed[i] = null;
+    const c = was.center, beside = c !== i && this.present(c);
+    for (let k = 0; k < 3; k++) {
+      if (beside) this.pos[3 * i + k] += this.pos[3 * c + k] - was.centerPosition[k];
+      this.vel[3 * i + k] = was.velocity[k] + (beside ? this.vel[3 * c + k] - was.centerVelocity[k] : 0);
+    }
+    if (this.heaviest() < 0) this.state[i] = 'active';
+    this.listAlive();
+    this.settle();
+  }
+
+  /** Whether a body is there, rather than merged into another or removed. */
+  present(i: number): boolean {
+    return isPresent(this.state[i]);
+  }
+
+  private listAlive(): void {
+    this.live = 0;
+    for (let i = 0; i < this.count; i++) if (this.present(i)) this.alive[this.live++] = i;
+  }
+
+  /** A copy of everything, so that `load` can return to exactly this moment. */
+  save(): SavedState {
+    return {
+      bodies: [...this.bodies], state: [...this.state], mergedInto: [...this.mergedInto], chosenMass: [...this.chosenMass],
+      chosenRadius: [...this.chosenRadius], startPos: [...this.startPos], startVel: [...this.startVel],
+      removed: [...this.removed],
+      origin: [...this.origin], originVel: [...this.originVel], events: [...this.events],
+      numbers: NUMBERS.map((key) => this[key].slice()), settings: SETTINGS.map((key) => this[key]),
+    };
+  }
+
+  load(saved: SavedState): void {
+    this.setBodies(saved.bodies);
+    for (const key of ['state', 'mergedInto', 'chosenMass', 'chosenRadius', 'startPos', 'startVel', 'removed', 'origin', 'originVel', 'events'] as const) {
+      (this[key] as unknown[]).splice(0, Infinity, ...saved[key]);
+    }
+    NUMBERS.forEach((key, k) => this[key].set(saved.numbers[k]));
+    Object.assign(this, Object.fromEntries(SETTINGS.map((key, k) => [key, saved.settings[k]])));
+    this.changes++;
   }
 
   setGravity(multiple: number): void {
@@ -260,14 +454,14 @@ export class Simulation {
   /** Total energy as seen from the center of mass. */
   energy(): number {
     const { pos, vel, mass, state, count: n } = this;
-    const o = this.meanVelocity((s) => s !== 'merged');
+    const o = this.meanVelocity(isPresent);
     let sum = 0;
     for (let i = 0; i < n; i++) {
-      if (state[i] === 'merged') continue;
+      if (!isPresent(state[i])) continue;
       const a = 3 * i;
       sum += 0.5 * mass[i] * ((vel[a] - o[0]) ** 2 + (vel[a + 1] - o[1]) ** 2 + (vel[a + 2] - o[2]) ** 2);
       for (let j = i + 1; j < n; j++) {
-        if (state[j] === 'merged') continue;
+        if (!isPresent(state[j])) continue;
         const b = 3 * j;
         const r = Math.hypot(pos[b] - pos[a], pos[b + 1] - pos[a + 1], pos[b + 2] - pos[a + 2]);
         sum -= (G * this.gravity * mass[i] * mass[j]) / r;
@@ -276,11 +470,12 @@ export class Simulation {
     return sum;
   }
 
-  /** Center of mass of the bodies still in the system, and its velocity. */
+  /** Center of mass of the bodies still in the system, and its velocity. The view's origin if there are none. */
   center(): { position: Vec3; velocity: Vec3 } {
     const position: Vec3 = [0, 0, 0], velocity: Vec3 = [0, 0, 0];
     let total = 0;
     for (let i = 0; i < this.count; i++) if (this.state[i] === 'active') total += this.mass[i];
+    if (total === 0) return { position: [...this.origin], velocity: [...this.originVel] };
     for (let i = 0; i < this.count; i++) {
       if (this.state[i] !== 'active') continue;
       for (let k = 0; k < 3; k++) {
@@ -291,7 +486,7 @@ export class Simulation {
     return { position, velocity };
   }
 
-  /** The heaviest active body, which the others go around. */
+  /** The heaviest active body, which the others go around, or -1 if every body has been removed. */
   heaviest(): number {
     let best = -1;
     for (let i = 0; i < this.count; i++) {
@@ -308,6 +503,12 @@ export class Simulation {
   private settingsChanged(): void {
     this.changes++;
     this.fine = false;
+    if (this.time === 0) {
+      for (let k = 0; k < 3 * this.count; k++) {
+        this.startPos[k] = this.pos[k];
+        this.startVel[k] = this.vel[k];
+      }
+    }
     this.steerOrigin();
     this.computeForces();
   }
@@ -327,6 +528,7 @@ export class Simulation {
       total += this.mass[i];
       for (let k = 0; k < 3; k++) sum[k] += this.mass[i] * this.vel[3 * i + k];
     }
+    if (total === 0) return [...this.originVel]; // nothing left, so nothing changes
     return [sum[0] / total, sum[1] / total, sum[2] / total];
   }
 
@@ -365,9 +567,9 @@ export class Simulation {
   private mergeTouching(): void {
     const { pos, vel, mass, radius, state, count: n } = this;
     for (let i = 0; i < n; i++) {
-      if (state[i] === 'merged') continue;
+      if (!isPresent(state[i])) continue;
       for (let j = i + 1; j < n; j++) {
-        if (state[j] === 'merged' || this.distance(i, j) > radius[i] + radius[j]) continue;
+        if (!isPresent(state[j]) || this.distance(i, j) > radius[i] + radius[j]) continue;
         const [keep, gone] = mass[i] >= mass[j] ? [i, j] : [j, i];
         const total = mass[i] + mass[j];
         for (let k = 0; k < 3; k++) {
@@ -411,7 +613,7 @@ export class Simulation {
       }
     }
     for (let i = 0; i < this.count; i++) {
-      if (state[i] === 'merged' || i === anchor) continue;
+      if (!isPresent(state[i]) || i === anchor) continue;
       const own = state[i] === 'active' ? mass[i] : 0; // leave the body out of what it is compared with
       const others = total - own;
       let r2 = 0, v2 = 0;

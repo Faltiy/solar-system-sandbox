@@ -2,7 +2,7 @@ import './setups.css';
 import type { App } from '../app';
 import { EXPERIMENTS, type Experiment } from '../data/experiments';
 import { setupFromHash, setupToHash } from '../sim/link';
-import { applySetup, readSetup, type Setup } from '../sim/setup';
+import { applySetup, readSetup, REAL_NAMES, type Setup } from '../sim/setup';
 import { $ } from '../ui/dom';
 
 /** Start again from 1 January 2000 with a setup, and show it on the page. Returns false if it isn't valid. */
@@ -138,14 +138,24 @@ export function links(app: App): void {
   close.addEventListener('click', () => byHand.open(false));
   byHand.box.append(label, field, close);
 
+  /** What the link will and won't repeat. */
+  function contents(): string {
+    const { sim } = app;
+    let text = 'It starts again from 1 January 2000 with your changes.';
+    if (sim.late) text += ' Speeds and places you changed after that date are left out.';
+    if (sim.bodies.length > REAL_NAMES.length) text += ' Planets you added are left out.';
+    return text;
+  }
+
   copy.addEventListener('click', async () => {
     const link = location.origin + location.pathname + setupToHash(readSetup(app.sim));
     try {
       await navigator.clipboard.writeText(link);
       byHand.open(false);
-      app.say('Link copied. It opens with this gravity and these masses, starting again from 1 January 2000.');
+      app.say(`Link copied. ${contents()}`);
     } catch { // refused, or not offered at all
       field.value = link;
+      label.textContent = `Your browser did not allow copying. Copy this link yourself. ${contents()}`;
       byHand.open(true);
       field.focus();
       field.select();
