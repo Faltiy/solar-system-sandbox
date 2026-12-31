@@ -64,7 +64,12 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .small { padding: 2px 8px; min-height: 26px; font-size: 12px; }
 #time { margin-left: auto; font-variant-numeric: tabular-nums; text-align: right; }
 
-@media (max-width: 720px) {
+#show-list { display: flex; flex-wrap: wrap; gap: 6px; }
+#show, #more { display: none; }
+canvas:focus-visible { outline-offset: -3px; }
+
+/* Phones held upright */
+@media (max-width: 560px), (max-width: 720px) and (min-height: 621px) {
   #ui { gap: 8px; padding: 8px; grid-template: 'bodies' auto 'panel' auto '.' 1fr 'messages' auto 'controls' auto / minmax(0, 1fr); }
   .card { padding: 9px; }
   #bodies { width: auto; }
@@ -72,9 +77,33 @@ dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   #body-list { display: flex; overflow-x: auto; margin-top: 4px; }
   #body-list small { margin-left: 0; }
   #panel { width: auto; gap: 6px; }
+  #more { display: inline-block; }
+  #panel:not(.open) > :is(dl, .note, label, .extra) { display: none; }
   .sliders { gap: 10px; }
   .row { gap: 6px; }
   .row button { padding: 5px 9px; }
   #scale-note { order: 9; }
+}
+
+/* Windows too short for the cards at full height, such as a phone held sideways */
+@media (min-width: 561px) and (max-height: 620px) {
+  #ui { gap: 8px; padding: 8px; grid-template-rows: minmax(0, 1fr) 0 auto auto; }
+  .card { padding: 8px; }
+  #bodies { width: 150px; }
+  #panel { width: 250px; max-height: 100%; }
+  #bodies, #panel { overflow-y: auto; overscroll-behavior: contain; }
+  #bodies .note, #scale-note { display: none; }
+  #controls { gap: 4px; width: 100%; }
+  .row { gap: 6px; }
+  .row button { padding: 4px 8px; }
+  .sliders { gap: 12px; }
+}
+
+/* Put the display buttons behind one Show button where space is tight */
+@media (max-width: 720px), (max-height: 620px) {
+  #controls { position: relative; }
+  #show { display: inline-block; }
+  #show-list { position: absolute; bottom: calc(100% + 6px); right: 0; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; max-height: 50vh; overflow-y: auto; }
+  #show-list.closed { display: none; }
 }
 #marker { position: absolute; left: 0; top: 0; border: 2px solid var(--accent); border-radius: 50%; }

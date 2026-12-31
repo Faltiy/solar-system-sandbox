@@ -2,17 +2,27 @@ import './style.css';
 import { createSolarSystem } from './data/bodies';
 import { Clock, MAX_DAYS_PER_SECOND, MIN_DAYS_PER_SECOND } from './sim/clock';
 import { Simulation } from './sim/simulation';
-import { DAYS_PER_YEAR, KG_PER_SOLAR_MASS, KM_S_PER_AU_YEAR } from './sim/units';
+import { KG_PER_SOLAR_MASS, KM_S_PER_AU_YEAR } from './sim/units';
+import type { App } from './app';
+import { Display } from './ui/display';
+import { $, setText } from './ui/dom';
+import { formatKg, formatMultiple, formatTime, massNote, massSliderMax, speedParts } from './ui/format';
 import { View } from './view/view';
 
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const START = Date.UTC(2000, 0, 1, 12);
+/** Parts of the page that stand on their own. Each is installed once, in this order. */
+const FEATURES: ((app: App) => void)[] = [];
+
 const SUN = 0;
 
 function start(): void {
   const sim = new Simulation(createSolarSystem());
   const clock = new Clock(sim);
   const view = new View($<HTMLCanvasElement>('view'), $('labels'), { above: [$('bodies'), $('panel')], below: $('controls') }, sim);
+  const display = new Display($('show-list'), $('show'));
+  const app: App = {
+    sim, clock, view, display, select, say, sync, reset,
+    onRefresh: [], onSelect: [], onReset: [], onEvent: [], onEscape: [() => display.close()],
+  };
   const names = sim.bodies.map((b) => b.name);
   const named = (i: number) => (i === SUN ? 'the Sun' : names[i]);
   const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -35,39 +45,53 @@ function start(): void {
   function select(i: number): void {
     if (i !== view.selected) view.follow(false);
     view.selected = i;
+    view.invalidate();
     rows.forEach((r, k) => r.button.setAttribute('aria-pressed', String(k === i)));
     $('panel').hidden = i < 0;
+    for (const run of app.onSelect) run(i);
     if (i < 0) return;
     $('name').textContent = names[i];
     showMass();
     updatePanel();
   }
   view.onPick = select;
-  $('close').addEventListener('click', () => select(-1));
+  /** Close the details card. Keyboard users carry on from that body's button in the list. */
+  function closePanel(moveFocus: boolean): void {
+    const button = rows[view.selected]?.button;
+    const inside = $('panel').contains(document.activeElement);
+    select(-1);
+    if (moveFocus && inside) button?.focus();
+  }
+  $('close').addEventListener('click', (e) => closePanel(e.detail === 0));
+  $('more').addEventListener('click', () => {
+    const open = $('panel').classList.toggle('open');
+    $('more').setAttribute('aria-expanded', String(open));
+    setText($('more'), open ? 'Less' : 'More');
+  });
 
   // Mass
   const massSlider = $<HTMLInputElement>('mass');
-  function showMass(): void {
+  /** `fit` is off while the slider is being dragged, so its range doesn't change under the pointer. */
+  function showMass(fit = true): void {
     const i = view.selected;
     if (i < 0) return;
     const multiple = sim.mass[i] / sim.bodies[i].mass;
-    massSlider.value = String(Math.log10(multiple));
+    const max = massSliderMax(multiple);
+    if (fit) massSlider.max = String(max);
+    massSlider.value = String(max > 3 && fit ? max : Math.log10(multiple));
     const text = `${formatMultiple(multiple)} real`;
-    $('mass-multiple').textContent = text;
+    setText($('mass-multiple'), text);
     massSlider.setAttribute('aria-valuetext', text);
-    const ofSun = Math.round((100 * sim.mass[i]) / sim.mass[SUN]);
-    $('mass-note').textContent = i === SUN
-      ? 'The Sun holds every orbit together, so changing its mass changes all of them.'
-      : ofSun >= 5 && sim.state[SUN] !== 'merged'
-        ? `${names[i]} now has ${ofSun}% of the Sun's mass, enough to pull the Sun around and upset every orbit.`
-        : `Making ${names[i]} heavier barely changes its own orbit; it changes everyone else's.`;
-    $('mass-kg').textContent = formatKg(sim.mass[i] * KG_PER_SOLAR_MASS);
+    setText($('mass-note'), massNote(i, sim.heaviest(), names, sim.mass));
+    setText($('mass-kg'), formatKg(sim.mass[i] * KG_PER_SOLAR_MASS));
   }
-  function setMass(multiple: number): void {
+  function setMass(multiple: number, fit = true): void {
     sim.setMass(view.selected, sim.bodies[view.selected].mass * multiple);
-    showMass();
+    view.invalidate();
+    showMass(fit);
   }
-  massSlider.addEventListener('input', () => setMass(10 ** Number(massSlider.value)));
+  massSlider.addEventListener('input', () => setMass(10 ** Number(massSlider.value), false));
+  massSlider.addEventListener('change', () => showMass());
   $('mass-reset').addEventListener('click', () => setMass(1));
 
   // Gravity
@@ -79,7 +103,7 @@ function start(): void {
   function showGravity(): void {
     const text = `${sim.gravity.toFixed(2)}×`;
     gravitySlider.value = String(sim.gravity);
-    $('gravity-value').textContent = text;
+    setText($('gravity-value'), text);
     gravitySlider.setAttribute('aria-valuetext', text);
   }
   gravitySlider.addEventListener('input', () => setGravity(Number(gravitySlider.value)));
@@ -98,7 +122,7 @@ function start(): void {
       const unit = actual.unit === asked.unit ? '' : ` ${asked.unit}`;
       text = `${actual.number} ${actual.unit} per second (asked for ${Number(asked.number)}${unit})`;
     }
-    $('speed-value').textContent = text;
+    setText($('speed-value'), text);
     speedSlider.setAttribute('aria-valuetext', askedText);
   }
   speedSlider.addEventListener('input', () => {
@@ -116,19 +140,27 @@ function start(): void {
   follow.addEventListener('change', () => view.follow(follow.checked));
   $('inner').addEventListener('click', () => view.frame('inner'));
   $('whole').addEventListener('click', () => view.frame('whole'));
-  const trails = $<HTMLInputElement>('show-trails');
-  trails.addEventListener('change', () => view.setTrailsVisible(trails.checked));
+  display.add({ id: 'lines', what: 'lines', key: 'l', change: (on) => view.setTrailsVisible(on) });
+  display.add({ id: 'names', what: 'names', key: 'n', change: (on) => view.setNamesVisible(on) });
+  display.add({ id: 'stars', what: 'stars', key: 's', change: (on) => view.setStarsVisible(on) });
   $('clear-trails').addEventListener('click', () => view.clearTrails());
 
-  $('reset').addEventListener('click', () => {
+  function reset(): void {
     sim.reset();
     clock.reset();
     view.clearTrails();
     $('messages').replaceChildren();
+    for (const run of app.onReset) run();
+    sync();
+  }
+  $('reset').addEventListener('click', reset);
+
+  function sync(): void {
+    view.invalidate();
     showMass();
     showGravity();
     refresh();
-  });
+  }
 
   // After a mouse click, drop focus so the space bar pauses instead of pressing the button again.
   document.addEventListener('click', (e) => {
@@ -136,8 +168,10 @@ function start(): void {
     if (control && e.detail > 0) control.blur();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') select(-1);
-    if (e.key === ' ' && !e.repeat && !(e.target as Element).closest('button, input[type=checkbox]')) {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === 'Escape' && !app.onEscape.some((use) => use())) closePanel(true);
+    if (!e.repeat && !(e.target as Element).closest('input:not([type=range], [type=checkbox]), select, textarea')) display.press(e.key);
+    if (e.key === ' ' && !e.repeat && !(e.target as Element).closest('button, input:not([type=range]), select, textarea, a')) {
       e.preventDefault();
       togglePause();
     }
@@ -152,17 +186,23 @@ function start(): void {
   }
 
   function handleEvents(): void {
+    if (sim.events.length === 0) return;
     for (const e of sim.events.splice(0)) {
       if (e.type === 'merge') {
         say(`${capital(named(e.absorbed))} hit ${named(e.survivor)} and they merged.`);
-        if (view.selected === e.absorbed) select(e.survivor);
-        else if (view.selected === e.survivor) showMass();
+        if (view.selected === e.absorbed) {
+          const following = view.following;
+          select(e.survivor);
+          view.follow(following);
+        }
       } else if (e.type === 'escape') {
-        say(`${names[e.body]} escaped the system.`);
+        say(`${capital(named(e.body))} escaped the system.`);
       } else {
-        say(`${names[e.body]} is back in orbit.`);
+        say(`${capital(named(e.body))} is back in orbit.`);
       }
+      for (const run of app.onEvent) run(e);
     }
+    showMass();
   }
 
   function updatePanel(): void {
@@ -170,30 +210,31 @@ function start(): void {
     if (i < 0) return;
     const { pos, vel } = sim;
     const center = sim.center();
-    // The Sun, or any body once the Sun is gone, is measured from the system's center of mass.
-    const fromSun = i !== SUN && sim.state[SUN] !== 'merged';
+    // The Sun, or any body once the Sun has merged or escaped, is measured from the system's center of mass.
+    const fromSun = i !== SUN && sim.state[SUN] === 'active';
     const length = (a: ArrayLike<number>, center: ArrayLike<number>) =>
       Math.hypot(...[0, 1, 2].map((k) => a[3 * i + k] - (fromSun ? a[k] : center[k])));
-    $('distance-label').textContent = fromSun ? 'Distance from Sun' : 'Distance from center of mass';
-    $('speed-label').textContent = fromSun ? 'Speed relative to Sun' : 'Speed';
-    $('distance').textContent = `${length(pos, center.position).toFixed(3)} AU`;
-    $('speed').textContent = `${(length(vel, center.velocity) * KM_S_PER_AU_YEAR).toFixed(2)} km/s`;
+    setText($('distance-label'), fromSun ? 'Distance from Sun' : 'Distance from center of mass');
+    setText($('speed-label'), fromSun ? 'Speed relative to Sun' : 'Speed');
+    setText($('distance'), `${length(pos, center.position).toFixed(3)} AU`);
+    setText($('speed'), `${(length(vel, center.velocity) * KM_S_PER_AU_YEAR).toFixed(2)} km/s`);
     follow.checked = view.following;
   }
 
   /** Text that changes as time passes. */
   function refresh(): void {
-    const date = new Date(START + sim.time * DAYS_PER_YEAR * 86_400_000);
-    const day = Number.isNaN(date.getTime()) ? '' : ` · ${date.toLocaleDateString('en', { dateStyle: 'medium', timeZone: 'UTC' })}`;
-    $('time').textContent = `${sim.time.toFixed(2)} years${day}`;
+    setText($('time'), formatTime(sim.time));
     rows.forEach((r, i) => {
       const state = sim.state[i];
-      r.note.textContent = state === 'merged' ? `in ${names[sim.mergedInto[i]]}` : state === 'escaped' ? 'escaped' : '';
+      setText(r.note, state === 'merged' ? `in ${names[sim.mergedInto[i]]}` : state === 'escaped' ? 'escaped' : '');
       r.button.disabled = state === 'merged';
     });
     showSpeed();
     updatePanel();
+    for (const run of app.onRefresh) run();
   }
+
+  for (const install of FEATURES) install(app);
 
   let last = performance.now();
   let lastRefresh = -Infinity;
@@ -205,28 +246,12 @@ function start(): void {
       lastRefresh = now;
       refresh();
     }
-    view.render(clock.sinceSubstep);
+    view.render(clock.sinceSubstep, !clock.paused);
     requestAnimationFrame(frame);
   }
   select(-1);
   showGravity();
   requestAnimationFrame(frame);
-}
-
-function speedParts(days: number): { number: string; unit: 'days' | 'years' } {
-  return days < DAYS_PER_YEAR
-    ? { number: days.toFixed(days < 10 ? 1 : 0), unit: 'days' }
-    : { number: (days / DAYS_PER_YEAR).toFixed(1), unit: 'years' };
-}
-
-function formatMultiple(x: number): string {
-  return `${x >= 100 ? Math.round(x).toLocaleString('en') : Number(x.toPrecision(3))}×`;
-}
-
-function formatKg(kg: number): string {
-  const power = Math.floor(Math.log10(kg));
-  const digits = [...String(power)].map((d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(d)]).join('');
-  return `${(kg / 10 ** power).toFixed(3)} × 10${digits} kg`;
 }
 
 try {

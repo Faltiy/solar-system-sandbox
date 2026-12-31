@@ -8,7 +8,7 @@
     <title>Solar System Sandbox</title>
   </head>
   <body>
-    <canvas id="view" aria-label="3D view of the solar system"></canvas>
+    <canvas id="view" tabindex="0" role="application" aria-label="3D view of the solar system. Arrow keys turn it, plus and minus zoom."></canvas>
     <div id="labels" aria-hidden="true"></div>
     <main id="ui">
       <nav id="bodies" class="card" aria-label="Sun and planets">
@@ -20,12 +20,12 @@
       <section id="panel" class="card" aria-label="Selected body" hidden>
         <header>
           <h2 id="name"></h2>
-          <button id="close" class="small">Close</button>
+          <span><button id="more" class="small" aria-expanded="false">More</button> <button id="close" class="small">Close</button></span>
         </header>
         <dl>
           <dt>Mass</dt><dd id="mass-kg"></dd>
           <dt id="distance-label">Distance from Sun</dt><dd id="distance"></dd>
-          <dt id="speed-label">Speed around Sun</dt><dd id="speed"></dd>
+          <dt id="speed-label">Speed relative to Sun</dt><dd id="speed"></dd>
         </dl>
         <div>
           <div class="slider-head">
@@ -46,8 +46,9 @@
           <button id="reset">Reset planets</button>
           <button id="inner">Inner planets</button>
           <button id="whole">Whole system</button>
-          <label><input id="show-trails" type="checkbox" checked /> Trails</label>
-          <button id="clear-trails">Clear trails</button>
+          <button id="clear-trails">Clear lines</button>
+          <button id="show" aria-controls="show-list" aria-expanded="false">Show</button>
+          <div id="show-list" role="group" aria-label="Show"></div>
           <p id="time"></p>
         </div>
         <div class="sliders">

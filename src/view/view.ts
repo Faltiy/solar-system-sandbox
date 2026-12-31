@@ -2,12 +2,16 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Simulation } from '../sim/simulation';
 import { Trail } from '../sim/trail';
+import { TrailLine } from './trails';
 
 const TRAIL_POINTS = 1500;
 const INNER_RADIUS = 1.75; // AU, just outside Mars
 const WHOLE_RADIUS = 31; // AU, just outside Neptune
 const TOUCH_RADIUS = 22; // pixels, the smallest click area around a body
 const DRAG_LIMIT = 6; // pixels a click may wander before it counts as a drag
+const CLOSEST = 0.02; // AU from the camera to what it looks at
+const ROOM = 2.6; // drawn radii to stay away from a large body: outside Saturn's rings, with its edge in view
+const KEY_TURN = 0.08; // radians per key press
 
 interface Drawn {
   mesh: THREE.Mesh;
@@ -16,9 +20,12 @@ interface Drawn {
   /** Drawn radius in AU when zoomed in far enough to pass the smallest size. */
   size: number;
   trail: Trail;
-  line: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  line: TrailLine;
   label: HTMLElement;
   labelWidth: number;
+  labelX: number;
+  labelY: number;
+  labelShown: boolean;
   x: number;
   y: number;
   radius: number;
@@ -31,11 +38,23 @@ export class View {
   following = false;
   onPick: (body: number) => void = () => {};
 
+  /** Holds what is laid out in ecliptic coordinates, relative to the drifting center. */
+  readonly ecliptic = new THREE.Group();
+  /** Called before every drawn frame, after the camera and bodies have been placed. */
+  readonly layers: (() => void)[] = [];
+
+  private stale = true;
+  private width = 1;
+  private height = 1;
+  private pixelRatio = 0;
+  private readonly order: number[] = [];
+  private readonly taken: { x: number; y: number; w: number }[] = [];
+  private showNames = true;
   private readonly renderer: THREE.WebGLRenderer;
-  private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(45, 1, 0.001, 1e7);
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(45, 1, 0.001, 1e7);
   private readonly controls: OrbitControls;
-  private readonly drawn: Drawn[];
+  readonly drawn: Drawn[];
   private readonly light = new THREE.PointLight('#fff4dd', 3, 0, 0);
   private readonly stars = makeStars();
   private readonly ring: THREE.Mesh;
@@ -46,28 +65,31 @@ export class View {
   constructor(private readonly canvas: HTMLCanvasElement, labels: HTMLElement, private readonly cards: { above: HTMLElement[]; below: HTMLElement }, private readonly sim: Simulation) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
     this.scene.background = new THREE.Color('#05070f');
-    this.scene.add(this.stars, this.light, new THREE.AmbientLight('#ffffff', 0.55));
+    this.ecliptic.rotation.x = -Math.PI / 2;
+    this.scene.add(this.ecliptic, this.stars, this.light, new THREE.AmbientLight('#ffffff', 0.55));
 
     const sphere = new THREE.SphereGeometry(1, 48, 32);
     this.drawn = sim.bodies.map((b, i) => {
       const material = i === 0
         ? new THREE.MeshBasicMaterial({ color: b.color })
-        : new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.9 });
+        : new THREE.MeshLambertMaterial({ color: b.color });
       const mesh = new THREE.Mesh(sphere, material);
-      const line = makeTrailLine(b.color);
       const label = document.createElement('span');
       label.className = 'label';
       label.textContent = b.name;
+      label.style.visibility = 'hidden';
       labels.append(label);
-      this.scene.add(mesh, line);
       // About one saved point per 200th of an orbit, unless the path curves faster than that.
       const orbit = i === 0 ? 12 : Math.hypot(...b.position) ** 1.5;
+      const trail = new Trail(TRAIL_POINTS, Math.max(1, Math.round(orbit * 10)));
+      const line = new TrailLine(trail, b.color);
+      this.scene.add(mesh);
+      this.ecliptic.add(line);
       return {
-        mesh, line, label, labelWidth: label.offsetWidth,
+        mesh, line, trail, label, labelWidth: label.offsetWidth,
         pixels: i === 0 ? 7 : 2.2 + 1.4 * Math.log10(b.radius * 1e6),
         size: b.radius * (i === 0 ? 10 : 300),
-        trail: new Trail(TRAIL_POINTS, Math.max(1, Math.round(orbit * 10))),
-        x: 0, y: 0, radius: 0, onScreen: false,
+        labelX: 0, labelY: 0, labelShown: false, x: 0, y: 0, radius: 0, onScreen: false,
       };
     });
 
@@ -80,7 +102,9 @@ export class View {
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
-    this.controls.minDistance = 0.02;
+    this.controls.addEventListener('change', () => this.invalidate());
+    canvas.addEventListener('keydown', this.moveByKey);
+    canvas.addEventListener('webglcontextrestored', () => this.invalidate());
     this.controls.maxDistance = 5000;
     this.listenForPicks();
     const observer = new ResizeObserver(() => this.resize());
@@ -90,6 +114,24 @@ export class View {
     this.frame('inner');
   }
 
+  /** Ask for a new picture even if time stands still. */
+  invalidate(): void {
+    this.stale = true;
+  }
+
+  private readonly moveByKey = (e: KeyboardEvent): void => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const { controls } = this;
+    if (e.key === 'ArrowLeft') controls.rotateLeft(-KEY_TURN);
+    else if (e.key === 'ArrowRight') controls.rotateLeft(KEY_TURN);
+    else if (e.key === 'ArrowUp') controls.rotateUp(KEY_TURN);
+    else if (e.key === 'ArrowDown') controls.rotateUp(-KEY_TURN);
+    else if (e.key === '+' || e.key === '=') controls.dollyIn(0.9);
+    else if (e.key === '-' || e.key === '_') controls.dollyOut(0.9);
+    else return;
+    e.preventDefault();
+  };
+
   frame(which: 'inner' | 'whole'): void {
     this.following = false;
     const radius = which === 'inner' ? INNER_RADIUS : WHOLE_RADIUS;
@@ -98,6 +140,7 @@ export class View {
     const half = Math.atan(perHeight * Math.min(bottom - top, width));
     const { position: c } = this.sim.center();
     const o = this.sim.origin;
+    this.invalidate();
     this.controls.target.set(c[0] - o[0], c[2] - o[2], o[1] - c[1]);
     this.camera.position.set(0, 0.8, 0.6).setLength((radius / Math.sin(half)) * 1.05).add(this.controls.target);
     this.controls.update();
@@ -107,6 +150,7 @@ export class View {
   follow(on: boolean): void {
     this.following = on && this.selected >= 0;
     if (!this.following) return;
+    this.invalidate();
     this.place(this.selected, 0, this.followed);
     this.camera.position.add(this.followed).sub(this.controls.target);
     this.controls.target.copy(this.followed);
@@ -121,14 +165,41 @@ export class View {
 
   setTrailsVisible(on: boolean): void {
     this.showTrails = on;
+    this.invalidate();
+  }
+
+  setNamesVisible(on: boolean): void {
+    this.showNames = on;
+    this.invalidate();
+  }
+
+  setStarsVisible(on: boolean): void {
+    this.stars.visible = on;
+    this.invalidate();
   }
 
   clearTrails(): void {
     for (const d of this.drawn) d.trail.clear();
+    this.invalidate();
   }
 
-  /** Draw a frame. `ahead` is the time in years since the last completed substep. */
-  render(ahead: number): void {
+  /** A body's drawn radius in AU when it is not enlarged to stay visible. It grows with every merge. */
+  drawnRadius(i: number): number {
+    return this.drawn[i].size * Math.max(1, this.sim.radius[i] / this.sim.bodies[i].radius);
+  }
+
+  /**
+   * Draw a frame, unless it would look the same as the last one. `ahead` is the time in years since the
+   * last completed substep, and `running` is whether time is passing.
+   */
+  render(ahead: number, running: boolean): void {
+    if (devicePixelRatio !== this.pixelRatio) this.resize();
+    const near = this.drawnRadius(this.following ? this.selected : 0);
+    this.controls.minDistance = near > CLOSEST ? near * ROOM : CLOSEST;
+    // Moving the camera marks the picture as stale, also while it glides to a stop.
+    this.controls.update();
+    if (!running && !this.stale) return;
+    this.stale = false;
     const { sim, camera, controls, drawn } = this;
     drawn.forEach((d, i) => {
       if (sim.state[i] !== 'merged') this.place(i, ahead, d.mesh.position);
@@ -140,20 +211,18 @@ export class View {
       controls.target.add(this.v);
       this.followed.copy(p);
     }
-    controls.update();
     camera.updateMatrixWorld();
     this.stars.position.copy(camera.position);
     this.light.position.copy(drawn[0].mesh.position);
     this.light.visible = sim.state[0] !== 'merged';
 
-    const width = this.canvas.clientWidth, height = this.canvas.clientHeight;
+    const { width, height } = this;
     const perPixel = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / height;
     drawn.forEach((d, i) => {
       const present = sim.state[i] !== 'merged';
       d.mesh.visible = present;
       const depth = -this.v.copy(d.mesh.position).applyMatrix4(camera.matrixWorldInverse).z;
-      const grown = Math.max(1, sim.radius[i] / sim.bodies[i].radius);
-      const scale = Math.max(d.size * grown, d.pixels * perPixel * depth);
+      const scale = Math.max(this.drawnRadius(i), d.pixels * perPixel * depth);
       d.mesh.scale.setScalar(Math.max(scale, 1e-6));
       this.v.copy(d.mesh.position).project(camera);
       d.x = ((this.v.x + 1) / 2) * width;
@@ -162,17 +231,9 @@ export class View {
       d.onScreen = present && depth > 0 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
 
       d.line.visible = this.showTrails && d.trail.length > 0;
-      if (!d.line.visible) return;
-      const points = d.line.geometry.getAttribute('position') as THREE.BufferAttribute;
-      const array = points.array as Float32Array;
-      const end = 3 * TRAIL_POINTS;
-      const start = d.trail.copyTo(array, end) / 3;
-      toScene(array, 3 * start, end);
-      if (present) d.mesh.position.toArray(array, end);
-      else array.copyWithin(end, end - 3, end);
-      points.needsUpdate = true;
-      d.line.geometry.setDrawRange(start, TRAIL_POINTS + 1 - start);
+      if (d.line.visible) d.line.refresh(present ? d.mesh.position : null);
     });
+    for (const layer of this.layers) layer();
     this.placeLabels();
     this.renderer.render(this.scene, camera);
   }
@@ -187,18 +248,22 @@ export class View {
 
   /** Show every name that fits. The selected body and the Sun win when names would overlap. */
   private placeLabels(): void {
-    const taken: { x: number; y: number; w: number }[] = [];
-    const order = this.drawn.map((_, i) => i);
-    if (this.selected > 0) order.unshift(...order.splice(this.selected, 1));
+    const { drawn, order, taken, selected } = this;
+    order.length = taken.length = 0;
+    if (selected >= 0) order.push(selected);
+    for (let i = 0; i < drawn.length; i++) if (i !== selected) order.push(i);
     for (const i of order) {
-      const d = this.drawn[i];
+      const d = drawn[i];
       const x = d.x + d.radius + 5, y = d.y - 9;
-      const clash = taken.some((t) => x < t.x + t.w && t.x < x + d.labelWidth && Math.abs(y - t.y) < 15);
-      const show = d.onScreen && !clash;
-      d.label.style.visibility = show ? 'visible' : 'hidden';
-      d.label.classList.toggle('selected', i === this.selected);
+      const show = this.showNames && d.onScreen
+        && !taken.some((t) => x < t.x + t.w && t.x < x + d.labelWidth && Math.abs(y - t.y) < 15);
+      if (show !== d.labelShown) d.label.style.visibility = show ? 'visible' : 'hidden';
+      d.labelShown = show;
+      d.label.classList.toggle('selected', i === selected);
       if (!show) continue;
-      d.label.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      if (x !== d.labelX || y !== d.labelY) d.label.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      d.labelX = x;
+      d.labelY = y;
       taken.push({ x, y, w: d.labelWidth });
     }
     const s = this.drawn[this.selected];
@@ -217,17 +282,23 @@ export class View {
     return m;
   })();
 
-  /** The body at a point on screen, or -1. Small bodies get a generous invisible click area. */
-  private bodyAt(x: number, y: number): number {
-    let best = -1, bestDistance = Infinity;
-    this.drawn.forEach((d, i) => {
-      const distance = Math.hypot(d.x - x, d.y - y);
-      if (d.onScreen && distance < Math.max(d.radius + 4, TOUCH_RADIUS) && distance < bestDistance) {
-        best = i;
-        bestDistance = distance;
-      }
-    });
-    return best;
+  /** The body at a point on screen, or -1: the body itself first, then its name, then a generous area around it. */
+  bodyAt(x: number, y: number): number {
+    const nearest = (reach: (d: Drawn) => number) => {
+      let best = -1, bestDistance = Infinity;
+      this.drawn.forEach((d, i) => {
+        const distance = Math.hypot(d.x - x, d.y - y);
+        if (d.onScreen && distance < reach(d) && distance < bestDistance) {
+          best = i;
+          bestDistance = distance;
+        }
+      });
+      return best;
+    };
+    const direct = nearest((d) => d.radius + 4);
+    if (direct >= 0) return direct;
+    const named = this.drawn.findIndex((d) => d.labelShown && x >= d.labelX && x <= d.labelX + d.labelWidth && y >= d.labelY && y <= d.labelY + 18);
+    return named >= 0 ? named : nearest(() => TOUCH_RADIUS);
   }
 
   private listenForPicks(): void {
@@ -266,34 +337,19 @@ export class View {
 
   private resize(): void {
     const { width, height, top, bottom } = this.area();
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.renderer.setSize(width, height, false);
+    // Setting the size clears the picture and allocates a new one, so do it only when it changes.
+    if (width !== this.width || height !== this.height || devicePixelRatio !== this.pixelRatio) {
+      this.width = width;
+      this.height = height;
+      this.pixelRatio = devicePixelRatio;
+      this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      this.renderer.setSize(width, height, false);
+    }
+    this.invalidate();
     this.camera.aspect = width / height;
     // Shift the picture so its center sits in the middle of the clear area.
     this.camera.setViewOffset(width, height, 0, (height - top - bottom) / 2, width, height);
   }
-}
-
-/** Convert ecliptic coordinates to scene coordinates in place. */
-function toScene(a: Float32Array, from: number, to: number): void {
-  for (let k = from; k < to; k += 3) {
-    const y = a[k + 1];
-    a[k + 1] = a[k + 2];
-    a[k + 2] = -y;
-  }
-}
-
-function makeTrailLine(color: string): Drawn['line'] {
-  const n = TRAIL_POINTS + 1; // the last point is the body itself
-  const colors = new Float32Array(4 * n);
-  const c = new THREE.Color(color);
-  for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b, (i / n) ** 1.5], 4 * i);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * n), 3).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4));
-  const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
-  line.frustumCulled = false;
-  return line;
 }
 
 function makeStars(): THREE.Points {

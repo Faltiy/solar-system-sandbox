@@ -284,6 +284,15 @@ export class Simulation {
     return { position, velocity };
   }
 
+  /** The heaviest active body, which the others go around. */
+  heaviest(): number {
+    let best = -1;
+    for (let i = 0; i < this.count; i++) {
+      if (this.state[i] === 'active' && (best < 0 || this.mass[i] > this.mass[best])) best = i;
+    }
+    return best;
+  }
+
   distance(i: number, j: number): number {
     const { pos } = this;
     return Math.hypot(pos[3 * i] - pos[3 * j], pos[3 * i + 1] - pos[3 * j + 1], pos[3 * i + 2] - pos[3 * j + 2]);
@@ -382,12 +391,12 @@ export class Simulation {
    */
   private checkEscapes(): void {
     const { pos, vel, mass, state } = this;
-    let total = 0, anchor = -1;
+    const anchor = this.heaviest();
+    let total = 0;
     const p = [0, 0, 0], v = [0, 0, 0];
     for (let i = 0; i < this.count; i++) {
       if (state[i] !== 'active') continue;
       total += mass[i];
-      if (anchor < 0 || mass[i] > mass[anchor]) anchor = i;
       for (let k = 0; k < 3; k++) {
         p[k] += mass[i] * pos[3 * i + k];
         v[k] += mass[i] * vel[3 * i + k];
