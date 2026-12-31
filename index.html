@@ -6,9 +6,23 @@
     <meta name="description" content="Change gravity and the mass of any planet, and watch the solar system respond." />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='8' fill='%23ffcc4d'/%3E%3Cellipse cx='16' cy='16' rx='15' ry='5' fill='none' stroke='%234f9dff' stroke-width='2'/%3E%3C/svg%3E" />
     <title>Solar System Sandbox</title>
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Solar System Sandbox" />
+    <meta property="og:title" content="Solar System Sandbox" />
+    <meta property="og:description" content="Change gravity and the mass of any planet, and watch the solar system respond." />
+    <meta property="og:url" content="https://faltiy.github.io/solar-system-sandbox/" />
+    <meta property="og:image" content="https://faltiy.github.io/solar-system-sandbox/preview.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The Sun and the four inner planets, with their orbits drawn as colored lines" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Solar System Sandbox" />
+    <meta name="twitter:description" content="Change gravity and the mass of any planet, and watch the solar system respond." />
+    <meta name="twitter:image" content="https://faltiy.github.io/solar-system-sandbox/preview.jpg" />
   </head>
   <body>
-    <canvas id="view" aria-label="3D view of the solar system"></canvas>
+    <canvas id="view" tabindex="0" role="application" aria-label="3D view of the solar system. Arrow keys turn it, plus and minus zoom."></canvas>
     <div id="labels" aria-hidden="true"></div>
     <main id="ui">
       <nav id="bodies" class="card" aria-label="Sun and planets">
@@ -20,12 +34,12 @@
       <section id="panel" class="card" aria-label="Selected body" hidden>
         <header>
           <h2 id="name"></h2>
-          <button id="close" class="small">Close</button>
+          <span><button id="more" class="small" aria-expanded="false">More</button> <button id="close" class="small">Close</button></span>
         </header>
         <dl>
           <dt>Mass</dt><dd id="mass-kg"></dd>
           <dt id="distance-label">Distance from Sun</dt><dd id="distance"></dd>
-          <dt id="speed-label">Speed around Sun</dt><dd id="speed"></dd>
+          <dt id="speed-label">Speed relative to Sun</dt><dd id="speed"></dd>
         </dl>
         <div>
           <div class="slider-head">
@@ -41,13 +55,16 @@
       <div id="messages" role="status"></div>
 
       <section id="controls" class="card" aria-label="Simulation controls">
-        <div class="row">
-          <button id="pause">Pause</button>
-          <button id="reset">Reset planets</button>
-          <button id="inner">Inner planets</button>
-          <button id="whole">Whole system</button>
-          <label><input id="show-trails" type="checkbox" checked /> Trails</label>
-          <button id="clear-trails">Clear trails</button>
+        <div class="bar">
+          <div class="row">
+            <button id="pause">Pause</button>
+            <button id="reset">Reset planets</button>
+            <button id="inner">Inner planets</button>
+            <button id="whole">Whole system</button>
+            <button id="clear-trails">Clear lines</button>
+            <button id="show" aria-controls="show-list" aria-expanded="false">Show</button>
+            <div id="show-list" role="group" aria-label="Show"></div>
+          </div>
           <p id="time"></p>
         </div>
         <div class="sliders">
@@ -63,9 +80,7 @@
             <input id="gravity" type="range" min="0" max="5" step="0.05" value="1" />
           </div>
         </div>
-        <p id="scale-note" class="note">
-          The Sun and planets are drawn much larger than they are. Distances are to scale, and collisions use real sizes.
-        </p>
+        <p id="scale-note" class="note"><span id="scale-text">The Sun and planets are drawn much larger than they are. Distances are to scale, and collisions use real sizes.</span></p>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>

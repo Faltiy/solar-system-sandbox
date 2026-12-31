@@ -1,0 +1,16 @@
+#panel .slider-head label { flex-wrap: wrap; gap: 0 6px; }
+#panel-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+#facts summary { cursor: pointer; }
+#facts dl { margin: 6px 0; grid-template-columns: 1fr auto; }
+.drag-note { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 6px; background: var(--panel); border: 1px solid var(--accent); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.drag-note[hidden] { display: none; }
+
+/* The list and the card can grow to more than fits */
+#bodies, #panel { max-height: calc(100vh - 256px); overflow-y: auto; overscroll-behavior: contain; }
+#bodies { align-self: start; }
+@media (max-width: 560px), (max-width: 720px) and (min-height: 621px) {
+  #panel { max-height: min(45vh, 100%); }
+}
+@media (min-width: 561px) and (max-height: 620px) {
+  #bodies, #panel { max-height: 100%; }
+}

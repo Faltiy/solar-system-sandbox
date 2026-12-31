@@ -1,0 +1,11 @@
+.moon-part, #ui:not(.closeup) .closeup-only, #ui.closeup :is(#explore, #add-planet, #move, #remove, #inner, #whole, #path-note, label:has(> #follow)) { display: none; }
+#ui.closeup #body-list li:not(.moon) { display: none; }
+/* The details card shows either the planet's own controls or a moon's. */
+#panel.moon > :not(header, .moon-part, #moon-note) { display: none; }
+#panel.moon > .moon-part { display: grid; }
+#labels.closeup > .label:not(.moon-label) { display: none; }
+.moon-marker { position: absolute; left: 0; top: 0; border: 2px solid var(--accent); border-radius: 50%; }
+
+@media (max-width: 560px), (max-width: 720px) and (min-height: 621px) {
+  #ui.closeup #panel:not(.open) > :is(dl, .note) { display: none; }
+}
